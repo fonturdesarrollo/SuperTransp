@@ -839,7 +839,7 @@ namespace SuperTransp.Controllers
 
 					if (groupId is null ||
 						(groupId != 1 && !_security.GroupHasAccessToModule(groupId.Value, 4)) ||
-						(groupId == 1 ? false : !_security.GroupHasAccessToModule(groupId.Value, 23)))
+						(groupId == 1 ? false : !_security.GroupHasAccessToModule(groupId.Value, 32)))
 					{
 						return RedirectToAction("Login", "Security");
 					}
