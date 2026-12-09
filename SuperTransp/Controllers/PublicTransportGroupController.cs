@@ -397,6 +397,10 @@ namespace SuperTransp.Controllers
 
 		private record PlaceResult(string Label, double Lat, double Lng);
 
+		// Shown when the external map services (place search / routing) do not answer: makes clear the failure is not SuperTransp's
+		private const string MapServiceDownMessage = "El servicio de mapas externo que utiliza el sistema está caído o saturado en este momento. "
+			+ "No se trata de una falla del Sistema de Supervisión. Por favor intente de nuevo más tarde.";
+
 		[HttpGet]
 		public async Task<IActionResult> SearchPlaces(string? q)
 		{
@@ -413,61 +417,152 @@ namespace SuperTransp.Controllers
 			if (_memoryCache.TryGetValue(cacheKey, out List<PlaceResult>? cached) && cached != null)
 				return Json(cached);
 
+			// Photon is the main service; Nominatim answers when Photon is slow, down or finds nothing
+			List<PlaceResult>? places = null;
+
 			try
 			{
-				var client = _httpClientFactory.CreateClient("geo");
-				var url = string.Create(CultureInfo.InvariantCulture,
-					$"https://photon.komoot.io/api/?q={Uri.EscapeDataString(q)}&limit=10&bbox={VenezuelaMinLng},{VenezuelaMinLat},{VenezuelaMaxLng},{VenezuelaMaxLat}");
+				places = await SearchPhotonAsync(q);
+			}
+			catch (Exception)
+			{
+				// Falls through to Nominatim
+			}
 
-				using var response = await client.GetAsync(url);
-
-				if (!response.IsSuccessStatusCode)
-					return StatusCode(502, new { error = $"El servicio de búsqueda de lugares no está disponible en este momento (respuesta HTTP {(int)response.StatusCode})." });
-
-				using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-				var places = new List<PlaceResult>();
-
-				foreach (var feature in document.RootElement.GetProperty("features").EnumerateArray())
+			if (places == null || places.Count == 0)
+			{
+				try
 				{
-					var properties = feature.GetProperty("properties");
+					places = await SearchNominatimAsync(q);
+				}
+				catch (Exception ex)
+				{
+					// Photon answered but found nothing and the backup failed: an empty list is still a valid answer
+					if (places == null)
+						return StatusCode(502, new { error = MapServiceDownMessage });
+				}
+			}
 
-					if (!properties.TryGetProperty("countrycode", out var countryCode) || countryCode.GetString() != "VE")
-						continue;
+			_memoryCache.Set(cacheKey, places, TimeSpan.FromHours(6));
 
-					string? Value(string name) => properties.TryGetProperty(name, out var value) ? value.GetString() : null;
+			return Json(places);
+		}
 
-					var street = Value("street");
-					if (street != null && Value("housenumber") != null)
-						street = $"{street} {Value("housenumber")}";
+		private async Task<List<PlaceResult>> SearchPhotonAsync(string q)
+		{
+			var client = _httpClientFactory.CreateClient("geo");
+			var url = string.Create(CultureInfo.InvariantCulture,
+				$"https://photon.komoot.io/api/?q={Uri.EscapeDataString(q)}&limit=10&bbox={VenezuelaMinLng},{VenezuelaMinLat},{VenezuelaMaxLng},{VenezuelaMaxLat}");
 
-					var parts = new[] { Value("name"), street, Value("district"), Value("city"), Value("county"), Value("state") }
-						.Where(part => !string.IsNullOrWhiteSpace(part))
-						.Distinct()
-						.ToList();
+			// The public Photon server sometimes takes close to a minute: give up early so the backup can answer
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+			using var response = await client.GetAsync(url, timeout.Token);
 
-					if (parts.Count == 0)
-						continue;
+			if (!response.IsSuccessStatusCode)
+				throw new HttpRequestException($"Photon HTTP {(int)response.StatusCode}");
 
-					var coordinates = feature.GetProperty("geometry").GetProperty("coordinates");
-					var label = string.Join(", ", parts);
+			using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+			var places = new List<PlaceResult>();
 
-					if (places.Any(place => place.Label == label))
-						continue;
+			foreach (var feature in document.RootElement.GetProperty("features").EnumerateArray())
+			{
+				var properties = feature.GetProperty("properties");
 
-					places.Add(new PlaceResult(label, coordinates[1].GetDouble(), coordinates[0].GetDouble()));
+				if (!properties.TryGetProperty("countrycode", out var countryCode) || countryCode.GetString() != "VE")
+					continue;
 
-					if (places.Count == 6)
-						break;
+				string? Value(string name) => properties.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+				var street = Value("street");
+				if (street != null && Value("housenumber") != null)
+					street = $"{street} {Value("housenumber")}";
+
+				var parts = new[] { Value("name"), street, Value("district"), Value("city"), Value("county"), Value("state") }
+					.Where(part => !string.IsNullOrWhiteSpace(part))
+					.Distinct()
+					.ToList();
+
+				if (parts.Count == 0)
+					continue;
+
+				var coordinates = feature.GetProperty("geometry").GetProperty("coordinates");
+				var label = string.Join(", ", parts);
+
+				if (places.Any(place => place.Label == label))
+					continue;
+
+				places.Add(new PlaceResult(label, coordinates[1].GetDouble(), coordinates[0].GetDouble()));
+
+				if (places.Count == 6)
+					break;
+			}
+
+			return places;
+		}
+
+		// Backup search (OpenStreetMap Nominatim, limited to Venezuela). Its usage policy asks for at most one request per second;
+		// the typing delay of the form and the cache keep it far below that
+		private async Task<List<PlaceResult>> SearchNominatimAsync(string q)
+		{
+			var client = _httpClientFactory.CreateClient("geo");
+			var url = string.Create(CultureInfo.InvariantCulture,
+				$"https://nominatim.openstreetmap.org/search?q={Uri.EscapeDataString(q)}&format=jsonv2&addressdetails=1&limit=10&countrycodes=ve&viewbox={VenezuelaMinLng},{VenezuelaMaxLat},{VenezuelaMaxLng},{VenezuelaMinLat}&bounded=1");
+
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+			using var response = await client.GetAsync(url, timeout.Token);
+
+			if (!response.IsSuccessStatusCode)
+				throw new HttpRequestException($"Nominatim HTTP {(int)response.StatusCode}");
+
+			using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+			var places = new List<PlaceResult>();
+
+			foreach (var item in document.RootElement.EnumerateArray())
+			{
+				string? Value(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+				if (!double.TryParse(Value(item, "lat"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
+					|| !double.TryParse(Value(item, "lon"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lng)
+					|| !TryParseVenezuelaPoint(lat.ToString(CultureInfo.InvariantCulture), lng.ToString(CultureInfo.InvariantCulture), out _, out _))
+					continue;
+
+				// Same shape as the Photon labels: name, street, district, city, county, state
+				string? street = null;
+				string?[] addressParts = Array.Empty<string?>();
+
+				if (item.TryGetProperty("address", out var address))
+				{
+					street = Value(address, "road");
+					if (street != null && Value(address, "house_number") != null)
+						street = $"{street} {Value(address, "house_number")}";
+
+					addressParts = new[]
+					{
+						street,
+						Value(address, "suburb") ?? Value(address, "neighbourhood"),
+						Value(address, "city") ?? Value(address, "town") ?? Value(address, "village"),
+						Value(address, "county") ?? Value(address, "municipality"),
+						Value(address, "state")
+					};
 				}
 
-				_memoryCache.Set(cacheKey, places, TimeSpan.FromHours(6));
+				var parts = new[] { Value(item, "name") }.Concat(addressParts)
+					.Where(part => !string.IsNullOrWhiteSpace(part))
+					.Distinct()
+					.ToList();
 
-				return Json(places);
+				var label = parts.Count > 0 ? string.Join(", ", parts) : Value(item, "display_name");
+
+				if (string.IsNullOrWhiteSpace(label) || places.Any(place => place.Label == label))
+					continue;
+
+				places.Add(new PlaceResult(label, lat, lng));
+
+				if (places.Count == 6)
+					break;
 			}
-			catch (Exception ex)
-			{
-				return StatusCode(502, new { error = $"No se pudo consultar los lugares: {ex.GetBaseException().Message}" });
-			}
+
+			return places;
 		}
 
 		[HttpGet]
@@ -496,7 +591,7 @@ namespace SuperTransp.Controllers
 				using var response = await client.GetAsync(url);
 
 				if (!response.IsSuccessStatusCode)
-					return StatusCode(502, new { error = $"El servicio de rutas no está disponible en este momento (respuesta HTTP {(int)response.StatusCode})." });
+					return StatusCode(502, new { error = MapServiceDownMessage });
 
 				using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 				var root = document.RootElement;
@@ -518,7 +613,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return StatusCode(502, new { error = $"No se pudo calcular la ruta: {ex.GetBaseException().Message}" });
+				return StatusCode(502, new { error = MapServiceDownMessage });
 			}
 		}
 
