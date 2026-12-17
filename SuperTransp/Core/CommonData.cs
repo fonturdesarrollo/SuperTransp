@@ -547,6 +547,8 @@ namespace SuperTransp.Core
 								GasStationId = dr["GasStationId"] == DBNull.Value ? 0 : (int)dr["GasStationId"],
 								StateId = dr["StateId"] == DBNull.Value ? 0 : (int)dr["StateId"],
 								MunicipalityId = dr["MunicipalityId"] == DBNull.Value ? 0 : (int)dr["MunicipalityId"],
+								DistrictId = dr["DistrictId"] == DBNull.Value ? 0 : Convert.ToInt32(dr["DistrictId"]),
+								DistrictName = dr["DistrictName"] as string,
 								GasStationName = dr["GasStationName"] as string,
 								GasStationAddress = dr["GasStationAddress"] as string,
 								StateName = dr["StateName"] as string,
@@ -562,6 +564,43 @@ namespace SuperTransp.Core
 			catch (Exception ex)
 			{
 				throw new Exception($"Error al obtener los municipios {ex.Message}", ex);
+			}
+		}
+
+		public List<GastStationViewModel> GetGasStationsByDistrictId(int districtId)
+		{
+			try
+			{
+				using (SqlConnection sqlConnection = GetConnection())
+				{
+					if (sqlConnection.State == ConnectionState.Closed)
+					{
+						sqlConnection.Open();
+					}
+
+					List<GastStationViewModel> gas = new();
+					SqlCommand cmd = new("SELECT GasStationId, GasStationName FROM GasStation WHERE DistrictId = @DistrictId ORDER BY GasStationName", sqlConnection);
+					cmd.Parameters.AddWithValue("@DistrictId", districtId);
+
+					using (SqlDataReader dr = cmd.ExecuteReader())
+					{
+						while (dr.Read())
+						{
+							gas.Add(new GastStationViewModel
+							{
+								GasStationId = Convert.ToInt32(dr["GasStationId"]),
+								GasStationName = dr["GasStationName"].ToString(),
+								DistrictId = districtId
+							});
+						}
+					}
+
+					return gas;
+				}
+			}
+			catch (Exception ex)
+			{
+				throw new Exception($"Error al obtener las estaciones de servicio de la parroquia {ex.Message}", ex);
 			}
 		}
 
@@ -601,6 +640,8 @@ namespace SuperTransp.Core
 								TotalByMunicipality = dr["TotalByMunicipality"] == DBNull.Value ? 0    : (int)dr["TotalByMunicipality"],
 								TotalByPTG 			= dr["TotalByPTG"]		 == DBNull.Value ? 0    : (int)dr["TotalByPTG"],
 								TotalByGasStation   = dr["TotalByGasStation"]   == DBNull.Value ? 0    : (int)dr["TotalByGasStation"],
+								DistrictId = dr["DistrictId"] == DBNull.Value ? 0 : Convert.ToInt32(dr["DistrictId"]),
+								DistrictName = dr["DistrictName"] as string,
 							});
 						}
 					}
@@ -629,6 +670,7 @@ namespace SuperTransp.Core
 					cmd.CommandType = CommandType.StoredProcedure;
 					cmd.Parameters.AddWithValue("@GasStationId", model.GasStationId);
 					cmd.Parameters.AddWithValue("@MunicipalityId", model.MunicipalityId);
+					cmd.Parameters.AddWithValue("@DistrictId", model.DistrictId > 0 ? model.DistrictId : DBNull.Value);
 					cmd.Parameters.AddWithValue("@GasStationName", model.GasStationName ?? string.Empty);
 					cmd.Parameters.AddWithValue("@GasStationAddress", model.GasStationAddress ?? string.Empty);
 

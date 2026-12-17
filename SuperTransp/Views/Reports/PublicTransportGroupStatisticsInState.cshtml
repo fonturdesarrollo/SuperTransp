@@ -139,9 +139,9 @@
                 Total universo de asociados: @totalDriversUniverseInState.ToString("N0", new System.Globalization.CultureInfo("de-DE"))
                 <br />
                 *@
-                Total organizaciones cargadas: @totalPTG.ToString("N0", new System.Globalization.CultureInfo("de-DE")) avance: @porcentajeOrganizaciones.ToString("F2", new System.Globalization.CultureInfo("de-DE"))%
+                Total organizaciones cargadas: @totalPTG.ToString("N0", new System.Globalization.CultureInfo("de-DE")) @* TEMP-HIDDEN: avance: @porcentajeOrganizaciones.ToString("F2", new System.Globalization.CultureInfo("de-DE"))% *@
                 <br />
-                Total asociados cargados: @totalPartners.ToString("N0", new System.Globalization.CultureInfo("de-DE")) avance: @porcentajeSocios.ToString("F2", new System.Globalization.CultureInfo("de-DE"))%
+                Total asociados cargados: @totalPartners.ToString("N0", new System.Globalization.CultureInfo("de-DE")) @* TEMP-HIDDEN: avance: @porcentajeSocios.ToString("F2", new System.Globalization.CultureInfo("de-DE"))% *@
             </h3>
         </div>
     </div>
@@ -356,6 +356,8 @@
                 <strong>% Avance Orgs:</strong> ${porcentajeOrg.toFixed(2)}%<br/>
                 <strong>% Avance Asociados:</strong> ${porcentajeSocios.toFixed(2)}%
             `;
+            // TEMP-HIDDEN: progress percentages hidden temporarily, remove this line to show them again
+            progressDiv.style.display = 'none';
             card.appendChild(progressDiv);
 
             const controlsDiv = document.createElement('div');

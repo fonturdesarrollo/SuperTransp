@@ -79,6 +79,9 @@
         $list.show();
     }
 
+    // The map services are external: when they are down, the user is told once a minute (not once per key stroke)
+    var lastOutageAlert = 0;
+
     function searchPlaces(prefix, query) {
         var state = searchState[prefix];
         var requestId = ++state.requestId;
@@ -90,11 +93,20 @@
                     renderSuggestions(prefix, places);
                 }
             })
-            .fail(function () {
-                if (requestId === state.requestId) {
-                    $('#route' + prefix + 'Suggestions').empty()
-                        .append($('<li class="route-suggestion-empty">').text('No se pudo buscar lugares, intente de nuevo'))
-                        .show();
+            .fail(function (xhr) {
+                if (requestId !== state.requestId) {
+                    return;
+                }
+
+                var outage = xhr.status === 502 && xhr.responseJSON && xhr.responseJSON.error;
+
+                $('#route' + prefix + 'Suggestions').empty()
+                    .append($('<li class="route-suggestion-empty">').text(outage ? 'Servicio de mapas no disponible, intente más tarde' : 'No se pudo buscar lugares, intente de nuevo'))
+                    .show();
+
+                if (outage && Date.now() - lastOutageAlert > 60000) {
+                    lastOutageAlert = Date.now();
+                    alert(xhr.responseJSON.error);
                 }
             });
     }

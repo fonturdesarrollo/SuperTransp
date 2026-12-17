@@ -66,7 +66,7 @@ builder.Services.AddSingleton<QrCodeSigner>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient("geo", client =>
 {
-	client.Timeout = TimeSpan.FromSeconds(15);
+	client.Timeout = TimeSpan.FromSeconds(30);
 	client.DefaultRequestHeaders.UserAgent.ParseAdd("SuperTransp/1.0");
 });
 

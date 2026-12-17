@@ -25,17 +25,15 @@
     },
     {
       "label": "publish",
+      "detail": "Publica en Release a una carpeta nueva del escritorio, sin appsettings.json",
       "type": "process",
-      "command": "dotnet",
-      "osx": { "command": "${userHome}/.dotnet/dotnet" },
-      "args": [
-        "publish",
-        "${workspaceFolder}/SuperTransp/SuperTransp.csproj",
-        "-c",
-        "Release",
-        "/property:GenerateFullPaths=true",
-        "/consoleloggerparameters:NoSummary;ForceNoAlign"
-      ],
+      "command": "/bin/bash",
+      "args": ["${workspaceFolder}/scripts/publish.sh"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/publish.ps1"]
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
       "problemMatcher": "$msCompile"
     },
     {
