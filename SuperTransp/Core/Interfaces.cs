@@ -84,6 +84,8 @@ namespace SuperTransp.Core
 		{
 			public int AddOrEdit(PublicTransportGroupViewModel model);
 			public PublicTransportGroupViewModel GetPublicTransportGroupById(int publicTransportGroupId);
+			public PublicTransportGroupDeleteSummary? GetDeleteSummary(int publicTransportGroupId);
+			public PublicTransportGroupDeleteSummary? Delete(int publicTransportGroupId);
 			public HashSet<int> GetPublicTransportGroupIdsWithRoute();
 			public Dictionary<int, List<PublicTransportGroupRouteViewModel>> GetAllRoutesByPublicTransportGroupId();
 			bool RoutesEnabled { get; }

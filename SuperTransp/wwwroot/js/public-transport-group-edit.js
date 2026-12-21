@@ -412,3 +412,148 @@ $(document).ready(function () {
         }
     });
 });
+// Delete the organization and all its data. Only rendered for admins or groups with the delete module.
+$(function () {
+    var $openButton = $("#deletePublicTransportGroup");
+    if ($openButton.length === 0) {
+        return;
+    }
+
+    var modalElement = document.getElementById("deletePtgModal");
+    var modal = new bootstrap.Modal(modalElement);
+    var $confirmInput = $("#deletePtgConfirmRif");
+    var $confirmButton = $("#confirmDeletePtg");
+    var expectedRif = "";
+    var isDeleting = false;
+
+    function antiForgeryToken() {
+        return $('input[name="__RequestVerificationToken"]').val();
+    }
+
+    function showError(message) {
+        $("#deletePtgError").text(message).show();
+    }
+
+    function addItem($list, count, singular, plural, note) {
+        var $item = $("<li>");
+        $item.append($("<strong>").text(count));
+        $item.append(document.createTextNode(" " + (count === 1 ? singular : plural)));
+        if (note) {
+            $item.append($("<em>").text(" (" + note + ")"));
+        }
+        $list.append($item);
+    }
+
+    function renderSummary(data) {
+        expectedRif = (data.publicTransportGroupRif || "").trim().toUpperCase();
+
+        $("#deletePtgName").text(data.ptgCompleteName || "");
+        $("#deletePtgRif").text(expectedRif);
+        $("#deletePtgRifHint").text(expectedRif);
+
+        var $list = $("#deletePtgList").empty();
+        addItem($list, data.partners, "asociado registrado en la organización", "asociados registrados en la organización");
+        if (data.drivers > 0) {
+            addItem($list, data.drivers,
+                "asociado que no pertenece a otra organización y se eliminará por completo del sistema",
+                "asociados que no pertenecen a otra organización y se eliminarán por completo del sistema",
+                "los que también están en otra organización se conservan allí");
+        }
+        addItem($list, data.supervisions, "supervisión de vehículo", "supervisiones de vehículos");
+        addItem($list, data.supervisionPictures, "foto de supervisión", "fotos de supervisión");
+        addItem($list, data.supervisionSummaries, "resumen de supervisión", "resúmenes de supervisión");
+        addItem($list, data.supervisionSummaryPictures, "foto de resumen de supervisión", "fotos de resúmenes de supervisión");
+        addItem($list, data.routes, "ruta", "rutas");
+        addItem($list, data.gasStations, "estación de servicio asignada", "estaciones de servicio asignadas",
+            "solo se quita la asignación; la estación no se elimina");
+        addItem($list, data.proceduresByPublicTransportGroup, "trámite o pago de la organización", "trámites y pagos de la organización");
+        addItem($list, data.proceduresByDriver, "trámite o pago de los asociados", "trámites y pagos de los asociados");
+        $list.append($("<li>").text("Las fotos guardadas en el servidor de imágenes y el código QR de la organización."));
+
+        $("#deletePtgLoading").hide();
+        $("#deletePtgContent").show();
+        $confirmInput.trigger("focus");
+    }
+
+    $openButton.on("click", function () {
+        expectedRif = "";
+        $confirmInput.val("");
+        $confirmButton.prop("disabled", true).text("Eliminar definitivamente");
+        $("#deletePtgError").hide().text("");
+        $("#deletePtgContent").hide();
+        $("#deletePtgLoading").show();
+        modal.show();
+
+        $.ajax({
+            url: window.getDeleteSummaryUrl,
+            type: "GET",
+            cache: false,
+            data: { publicTransportGroupId: $("#PublicTransportGroupId").val() },
+            success: function (response) {
+                if (response.redirectUrl) {
+                    window.location.href = response.redirectUrl;
+                    return;
+                }
+                if (!response.success) {
+                    $("#deletePtgLoading").hide();
+                    showError(response.message || "No se pudo consultar la información de la organización.");
+                    return;
+                }
+                renderSummary(response);
+            },
+            error: function () {
+                $("#deletePtgLoading").hide();
+                showError("No se pudo consultar la información de la organización.");
+            }
+        });
+    });
+
+    $confirmInput.on("input", function () {
+        var typed = $(this).val().trim().toUpperCase();
+        $confirmButton.prop("disabled", isDeleting || expectedRif === "" || typed !== expectedRif);
+    });
+
+    $confirmButton.on("click", function () {
+        if (isDeleting || $confirmInput.val().trim().toUpperCase() !== expectedRif) {
+            return;
+        }
+
+        isDeleting = true;
+        $confirmButton.prop("disabled", true).text("Eliminando...");
+        $confirmInput.prop("disabled", true);
+        $("#deletePtgError").hide();
+
+        $.ajax({
+            url: window.deletePublicTransportGroupUrl,
+            type: "POST",
+            headers: { "RequestVerificationToken": antiForgeryToken() },
+            data: {
+                publicTransportGroupId: $("#PublicTransportGroupId").val(),
+                confirmationRif: $confirmInput.val().trim()
+            },
+            success: function (response) {
+                if (response.success || response.redirectUrl) {
+                    window.location.href = response.redirectUrl;
+                    return;
+                }
+                isDeleting = false;
+                $confirmInput.prop("disabled", false);
+                $confirmButton.prop("disabled", false).text("Eliminar definitivamente");
+                showError(response.message || "No se pudo eliminar la organización.");
+            },
+            error: function () {
+                isDeleting = false;
+                $confirmInput.prop("disabled", false);
+                $confirmButton.prop("disabled", false).text("Eliminar definitivamente");
+                showError("No se pudo eliminar la organización.");
+            }
+        });
+    });
+
+    // Do not let the dialog close while the delete is running
+    modalElement.addEventListener("hide.bs.modal", function (event) {
+        if (isDeleting) {
+            event.preventDefault();
+        }
+    });
+});
