@@ -188,6 +188,249 @@ namespace SuperTransp.Core
 			}
 		}
 
+		// Declares the sets of rows that belong to the organization. Both the summary query and the delete start with it,
+		// so the counts shown to the user and the rows deleted come from the same rules.
+		// A driver (person) is only removed when no other organization has them; otherwise only this organization's link goes.
+		// PublicTransportGroupRoute is guarded because the routes table may not exist yet in every database.
+		private const string DeleteScopeSql = @"
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+DECLARE @Rif varchar(50) = (SELECT PublicTransportGroupRif FROM dbo.PublicTransportGroup WHERE PublicTransportGroupId = @PublicTransportGroupId);
+
+DECLARE @Links TABLE (DriverPublicTransportGroupId int PRIMARY KEY, DriverId int NOT NULL);
+INSERT INTO @Links (DriverPublicTransportGroupId, DriverId)
+SELECT DriverPublicTransportGroupId, DriverId
+FROM dbo.DriverPublicTransportGroup
+WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+DECLARE @Drivers TABLE (DriverId int PRIMARY KEY);
+INSERT INTO @Drivers (DriverId)
+SELECT d.DriverId
+FROM dbo.Driver d
+WHERE (d.DriverId IN (SELECT DriverId FROM @Links) OR d.PublicTransportGroupId = @PublicTransportGroupId)
+	AND NOT EXISTS (SELECT 1 FROM dbo.DriverPublicTransportGroup o
+		WHERE o.DriverId = d.DriverId AND o.PublicTransportGroupId <> @PublicTransportGroupId);
+
+DECLARE @Summaries TABLE (SupervisionSummaryId int PRIMARY KEY);
+INSERT INTO @Summaries (SupervisionSummaryId)
+SELECT SupervisionSummaryId FROM dbo.SupervisionSummary WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+DECLARE @HasRouteTable bit = CASE WHEN OBJECT_ID('dbo.PublicTransportGroupRoute', 'U') IS NULL THEN 0 ELSE 1 END;
+";
+
+		// Procedures of drivers who are removed, plus the ones a remaining driver made for this organization
+		private const string ProcedureByDriverScopeSql = @"
+	DriverId IN (SELECT DriverId FROM @Drivers)
+	OR (DriverId IN (SELECT DriverId FROM @Links) AND DriverPTGRif = @Rif)";
+
+		public PublicTransportGroupDeleteSummary? GetDeleteSummary(int publicTransportGroupId)
+		{
+			try
+			{
+				using SqlConnection sqlConnection = GetConnection();
+				sqlConnection.Open();
+
+				return ReadDeleteSummary(sqlConnection, null, publicTransportGroupId);
+			}
+			catch (Exception ex)
+			{
+				throw new Exception($"Error al obtener los datos de la organización a eliminar {ex.Message}", ex);
+			}
+		}
+
+		public PublicTransportGroupDeleteSummary? Delete(int publicTransportGroupId)
+		{
+			PublicTransportGroupDeleteSummary? summary;
+
+			try
+			{
+				using SqlConnection sqlConnection = GetConnection();
+				sqlConnection.Open();
+
+				using SqlTransaction transaction = sqlConnection.BeginTransaction();
+
+				summary = ReadDeleteSummary(sqlConnection, transaction, publicTransportGroupId);
+
+				if (summary == null)
+				{
+					transaction.Rollback();
+					return null;
+				}
+
+				// Children first: most of these tables have no foreign keys, so the order is what keeps the data consistent
+				SqlCommand cmd = new(DeleteScopeSql + @"
+DELETE FROM dbo.SupervisionSummaryPicture WHERE SupervisionSummaryId IN (SELECT SupervisionSummaryId FROM @Summaries);
+DELETE FROM dbo.SupervisionSummary WHERE SupervisionSummaryId IN (SELECT SupervisionSummaryId FROM @Summaries);
+
+DELETE FROM dbo.SupervisionPicture
+WHERE PublicTransportGroupId = @PublicTransportGroupId
+	OR DriverId IN (SELECT DriverPublicTransportGroupId FROM @Links);
+
+DELETE FROM dbo.Supervision WHERE DriverId IN (SELECT DriverPublicTransportGroupId FROM @Links);
+
+DELETE FROM dbo.ProcedureByDriver WHERE " + ProcedureByDriverScopeSql + @";
+DELETE FROM dbo.ProcedureByPublicTransportGroup WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+DELETE FROM dbo.DriverPublicTransportGroup WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+-- Drivers kept by another organization: point their own organization column to one they still belong to
+UPDATE d
+SET PublicTransportGroupId = (SELECT MIN(o.PublicTransportGroupId) FROM dbo.DriverPublicTransportGroup o WHERE o.DriverId = d.DriverId)
+FROM dbo.Driver d
+WHERE d.PublicTransportGroupId = @PublicTransportGroupId
+	AND d.DriverId NOT IN (SELECT DriverId FROM @Drivers);
+
+DELETE FROM dbo.Driver WHERE DriverId IN (SELECT DriverId FROM @Drivers);
+
+DELETE FROM dbo.GasStationPTG WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+IF @HasRouteTable = 1
+	DELETE FROM dbo.PublicTransportGroupRoute WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+DELETE FROM dbo.PublicTransportGroup WHERE PublicTransportGroupId = @PublicTransportGroupId;
+", sqlConnection, transaction)
+				{
+					CommandTimeout = 300
+				};
+				cmd.Parameters.AddWithValue("@PublicTransportGroupId", publicTransportGroupId);
+				cmd.ExecuteNonQuery();
+
+				transaction.Commit();
+			}
+			catch (Exception ex)
+			{
+				throw new Exception($"Error al eliminar la organización {ex.Message}", ex);
+			}
+
+			// The logbook uses its own connection, so it can only be written once the delete is committed
+			try
+			{
+				var ptg = summary.Organization;
+
+				_security.AddLogbook(publicTransportGroupId, true,
+					$" Organizacion y toda su informacion ->" +
+					$" RIF: {ptg.PublicTransportGroupRif} -" +
+					$" nombre: {ptg.PTGCompleteName} -" +
+					$" estado: {ptg.StateName} -" +
+					$" modalidad: {ptg.ModeName} -" +
+					$" entidad legal: {ptg.DesignationName} -" +
+					$" gremio: {ptg.UnionName} -" +
+					$" flota habilitada: {ptg.Partners} -" +
+					$" representante: {ptg.RepresentativeName} -" +
+					$" cedula representante: {ptg.RepresentativeIdentityDocument} -" +
+					$" telefono representante: {ptg.RepresentativePhone} -" +
+					$" email representante: {(string.IsNullOrEmpty(ptg.RepresentativeEmail) ? "N/D" : ptg.RepresentativeEmail)} -" +
+					$" fecha asamblea: {(ptg.AssemblyDate.HasValue ? ptg.AssemblyDate.Value.ToString("dd/MM/yyyy") : "N/D")}" +
+					$" | DATOS ELIMINADOS [" +
+					$" asociados: {summary.Partners} -" +
+					$" asociados eliminados por completo (sin otra organizacion): {summary.Drivers} -" +
+					$" supervisiones: {summary.Supervisions} -" +
+					$" fotos de supervision: {summary.SupervisionPictures} -" +
+					$" resumenes de supervision: {summary.SupervisionSummaries} -" +
+					$" fotos de resumenes: {summary.SupervisionSummaryPictures} -" +
+					$" rutas: {summary.Routes} -" +
+					$" estaciones de servicio asignadas: {summary.GasStations} -" +
+					$" tramites de la organizacion: {summary.ProceduresByPublicTransportGroup} -" +
+					$" tramites de asociados: {summary.ProceduresByDriver}]");
+			}
+			catch (Exception ex)
+			{
+				summary.LogbookError = ex.Message;
+			}
+
+			return summary;
+		}
+
+		// Returns null when the organization does not exist
+		private PublicTransportGroupDeleteSummary? ReadDeleteSummary(SqlConnection sqlConnection, SqlTransaction? transaction, int publicTransportGroupId)
+		{
+			var ptg = GetPublicTransportGroupById(publicTransportGroupId);
+
+			if (ptg.PublicTransportGroupId == 0)
+			{
+				return null;
+			}
+
+			var summary = new PublicTransportGroupDeleteSummary
+			{
+				PublicTransportGroupId = publicTransportGroupId,
+				PublicTransportGroupRif = ptg.PublicTransportGroupRif,
+				PTGCompleteName = ptg.PTGCompleteName,
+				StateName = ptg.StateName,
+				Organization = ptg
+			};
+
+			SqlCommand cmd = new(DeleteScopeSql + @"
+DECLARE @Routes int = 0;
+IF @HasRouteTable = 1
+	SELECT @Routes = COUNT(*) FROM dbo.PublicTransportGroupRoute WHERE PublicTransportGroupId = @PublicTransportGroupId;
+
+SELECT
+	(SELECT COUNT(*) FROM @Links) AS Partners,
+	(SELECT COUNT(*) FROM @Drivers) AS Drivers,
+	(SELECT COUNT(*) FROM dbo.Supervision WHERE DriverId IN (SELECT DriverPublicTransportGroupId FROM @Links)) AS Supervisions,
+	(SELECT COUNT(*) FROM dbo.SupervisionPicture
+		WHERE PublicTransportGroupId = @PublicTransportGroupId
+			OR DriverId IN (SELECT DriverPublicTransportGroupId FROM @Links)) AS SupervisionPictures,
+	(SELECT COUNT(*) FROM @Summaries) AS SupervisionSummaries,
+	(SELECT COUNT(*) FROM dbo.SupervisionSummaryPicture WHERE SupervisionSummaryId IN (SELECT SupervisionSummaryId FROM @Summaries)) AS SupervisionSummaryPictures,
+	@Routes AS Routes,
+	(SELECT COUNT(*) FROM dbo.GasStationPTG WHERE PublicTransportGroupId = @PublicTransportGroupId) AS GasStations,
+	(SELECT COUNT(*) FROM dbo.ProcedureByPublicTransportGroup WHERE PublicTransportGroupId = @PublicTransportGroupId) AS ProceduresByPublicTransportGroup,
+	(SELECT COUNT(*) FROM dbo.ProcedureByDriver WHERE " + ProcedureByDriverScopeSql + @") AS ProceduresByDriver;
+
+SELECT l.DriverPublicTransportGroupId
+FROM @Links l
+WHERE EXISTS (SELECT 1 FROM dbo.SupervisionPicture sp WHERE sp.DriverId = l.DriverPublicTransportGroupId)
+	OR EXISTS (SELECT 1 FROM dbo.Supervision s WHERE s.DriverId = l.DriverPublicTransportGroupId);
+
+SELECT DISTINCT SupervisionSummaryPictureUrl
+FROM dbo.SupervisionSummaryPicture
+WHERE SupervisionSummaryId IN (SELECT SupervisionSummaryId FROM @Summaries)
+	AND SupervisionSummaryPictureUrl IS NOT NULL;
+", sqlConnection, transaction)
+			{
+				CommandTimeout = 300
+			};
+			cmd.Parameters.AddWithValue("@PublicTransportGroupId", publicTransportGroupId);
+
+			using (SqlDataReader dr = cmd.ExecuteReader())
+			{
+				if (dr.Read())
+				{
+					summary.Partners = Convert.ToInt32(dr["Partners"]);
+					summary.Drivers = Convert.ToInt32(dr["Drivers"]);
+					summary.Supervisions = Convert.ToInt32(dr["Supervisions"]);
+					summary.SupervisionPictures = Convert.ToInt32(dr["SupervisionPictures"]);
+					summary.SupervisionSummaries = Convert.ToInt32(dr["SupervisionSummaries"]);
+					summary.SupervisionSummaryPictures = Convert.ToInt32(dr["SupervisionSummaryPictures"]);
+					summary.Routes = Convert.ToInt32(dr["Routes"]);
+					summary.GasStations = Convert.ToInt32(dr["GasStations"]);
+					summary.ProceduresByPublicTransportGroup = Convert.ToInt32(dr["ProceduresByPublicTransportGroup"]);
+					summary.ProceduresByDriver = Convert.ToInt32(dr["ProceduresByDriver"]);
+				}
+
+				if (dr.NextResult())
+				{
+					while (dr.Read())
+					{
+						summary.DriverPublicTransportGroupIdsWithPictures.Add(Convert.ToInt32(dr["DriverPublicTransportGroupId"]));
+					}
+				}
+
+				if (dr.NextResult())
+				{
+					while (dr.Read())
+					{
+						summary.SupervisionSummaryPictureUrls.Add(dr["SupervisionSummaryPictureUrl"].ToString() ?? string.Empty);
+					}
+				}
+			}
+
+			return summary;
+		}
+
 		public PublicTransportGroupViewModel GetPublicTransportGroupById(int publicTransportGroupId)
 		{
 			try

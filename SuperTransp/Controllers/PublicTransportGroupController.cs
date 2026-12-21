@@ -33,10 +33,14 @@ namespace SuperTransp.Controllers
 		private readonly IHttpClientFactory _httpClientFactory;
 		private readonly IMemoryCache _memoryCache;
 		private readonly IOptionsSnapshot<MaintenanceSettings> _settings;
+		private readonly IFtpService _ftpService;
+
+		// Security module that allows deleting an organization with all its data
+		private const int DeletePublicTransportGroupModuleId = 41;
 
 		public PublicTransportGroupController(IPublicTransportGroup publicTransportGroup, ISecurity security, IGeography geography, IDesignation designation, 
 			IUnion union, IMode mode, IDriver driver, IConfiguration configuration, IOptionsSnapshot<MaintenanceSettings> settings, ICommonData commonData,
-			IHttpClientFactory httpClientFactory, IMemoryCache memoryCache)
+			IHttpClientFactory httpClientFactory, IMemoryCache memoryCache, IFtpService ftpService)
 		{
 			_publicTransportGroup = publicTransportGroup;
 			_security = security;
@@ -50,6 +54,7 @@ namespace SuperTransp.Controllers
 			_commonData = commonData;
 			_httpClientFactory = httpClientFactory;
 			_memoryCache = memoryCache;
+			_ftpService = ftpService;
 		}
 
 		public IActionResult Index()
@@ -256,6 +261,7 @@ namespace SuperTransp.Controllers
 				ViewBag.Municipality = new SelectList(_geography.GetMunicipalityByStateId(model.StateId), "MunicipalityId", "MunicipalityName");
 				ViewBag.ExistingGasStations = _commonData.GetGasStationsByPTGId(publicTransportGroupId);
 				ViewBag.GasStationsFull = _commonData.GetGasStationsByStateId(model.StateId);
+				ViewBag.CanDeletePublicTransportGroup = HasModuleAccess(DeletePublicTransportGroupModuleId);
 			}
 
 			return View(model);
@@ -772,6 +778,169 @@ namespace SuperTransp.Controllers
 				Console.WriteLine($"Error al generar el código QR: {ex.Message}");
 				return StatusCode(500, new { success = false, message = $"Error interno al generar el código QR: {ex.Message}" });
 			}
+		}
+
+		[HttpGet]
+		public IActionResult GetDeleteSummary(int publicTransportGroupId)
+		{
+			try
+			{
+				var denied = CheckDeletePermission(publicTransportGroupId);
+				if (denied != null) return denied;
+
+				var summary = _publicTransportGroup.GetDeleteSummary(publicTransportGroupId);
+
+				if (summary == null)
+					return Json(new { success = false, message = "La organización no existe o ya fue eliminada." });
+
+				return Json(new
+				{
+					success = true,
+					publicTransportGroupRif = summary.PublicTransportGroupRif,
+					ptgCompleteName = summary.PTGCompleteName,
+					summary.Partners,
+					summary.Drivers,
+					summary.Supervisions,
+					summary.SupervisionPictures,
+					summary.SupervisionSummaries,
+					summary.SupervisionSummaryPictures,
+					summary.Routes,
+					summary.GasStations,
+					summary.ProceduresByPublicTransportGroup,
+					summary.ProceduresByDriver
+				});
+			}
+			catch (Exception ex)
+			{
+				return Json(new { success = false, message = ex.Message });
+			}
+		}
+
+		[HttpPost]
+		public async Task<IActionResult> Delete(int publicTransportGroupId, string? confirmationRif)
+		{
+			try
+			{
+				var denied = CheckDeletePermission(publicTransportGroupId);
+				if (denied != null) return denied;
+
+				var ptg = _publicTransportGroup.GetPublicTransportGroupById(publicTransportGroupId);
+
+				if (ptg.PublicTransportGroupId == 0)
+					return Json(new { success = false, message = "La organización no existe o ya fue eliminada." });
+
+				// The dialog asks the user to type the RIF; check it here too so the delete cannot be triggered by accident
+				if (!string.Equals(confirmationRif?.Trim(), ptg.PublicTransportGroupRif?.Trim(), StringComparison.OrdinalIgnoreCase))
+					return Json(new { success = false, message = "El RIF escrito no coincide con el de la organización." });
+
+				var summary = _publicTransportGroup.Delete(publicTransportGroupId);
+
+				if (summary == null)
+					return Json(new { success = false, message = "La organización no existe o ya fue eliminada." });
+
+				bool picturesDeleted = await DeletePublicTransportGroupPictures(summary);
+
+				var message = "Organización eliminada correctamente junto con toda su información.";
+
+				if (!picturesDeleted)
+					message += " Algunas fotos no se pudieron borrar del servidor de imágenes.";
+
+				if (summary.LogbookError != null)
+					message += " No se pudo registrar la acción en la auditoría.";
+
+				TempData["SuccessMessage"] = message;
+
+				return Json(new
+				{
+					success = true,
+					message,
+					redirectUrl = Url.Action("PublicTransportGroupList", "PublicTransportGroup")
+				});
+			}
+			catch (Exception ex)
+			{
+				return Json(new { success = false, message = ex.Message });
+			}
+		}
+
+		// Admins, or groups with the delete module, and only for organizations in a state the user can see
+		private IActionResult? CheckDeletePermission(int publicTransportGroupId)
+		{
+			var securityGroupId = HttpContext.Session.GetInt32("SecurityGroupId");
+
+			if (securityGroupId == null)
+				return Json(new { success = false, redirectUrl = Url.Action("Login", "Security") });
+
+			if (!HasModuleAccess(DeletePublicTransportGroupModuleId))
+				return Json(new { success = false, message = "No tiene permisos para eliminar organizaciones." });
+
+			if (!HasModuleAccess(6))
+			{
+				var stateId = HttpContext.Session.GetInt32("StateId");
+				var ptg = _publicTransportGroup.GetPublicTransportGroupById(publicTransportGroupId);
+
+				if (ptg.PublicTransportGroupId != 0 && ptg.StateId != stateId)
+					return Json(new { success = false, message = "No tiene permisos para eliminar organizaciones de otro estado." });
+			}
+
+			return null;
+		}
+
+		// Best effort: the data is already deleted, so a failure here only leaves files behind. Returns false if any folder failed.
+		private async Task<bool> DeletePublicTransportGroupPictures(PublicTransportGroupDeleteSummary summary)
+		{
+			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+
+			if (string.IsNullOrEmpty(ftpBaseUrl) || string.IsNullOrEmpty(summary.StateName) || string.IsNullOrEmpty(summary.PublicTransportGroupRif))
+				return true;
+
+			var stateFolderPath = $"{ftpBaseUrl.TrimEnd('/')}/{summary.StateName.ToUpper().Trim()}";
+			var rif = summary.PublicTransportGroupRif.Trim();
+			var folders = new List<string>();
+
+			foreach (var driverPublicTransportGroupId in summary.DriverPublicTransportGroupIdsWithPictures)
+			{
+				folders.Add($"{stateFolderPath}/{rif}-{driverPublicTransportGroupId}-supervision");
+				folders.Add($"{stateFolderPath}/{rif}-{driverPublicTransportGroupId}-supervision_temp");
+			}
+
+			// Summary pictures live under RESUMEN_DE_SUPERVISION/VUELTA_MM-yyyy; the round comes from the saved URLs
+			var rounds = summary.SupervisionSummaryPictureUrls
+				.Select(url => Regex.Match(url, @"RESUMEN_DE_SUPERVISION/VUELTA_\d{2}-\d{4}"))
+				.Where(match => match.Success)
+				.Select(match => match.Value)
+				.Distinct();
+
+			foreach (var round in rounds)
+			{
+				folders.Add($"{stateFolderPath}/{round}/{rif}-resumen_supervision");
+			}
+
+			if (summary.SupervisionSummaries > 0)
+			{
+				folders.Add($"{stateFolderPath}/{rif}-resumen_supervision_temp");
+			}
+
+			bool allDeleted = true;
+
+			foreach (var folder in folders)
+			{
+				try
+				{
+					await _ftpService.DeleteFilesInFolderAsync(folder);
+				}
+				catch (Exception ex)
+				{
+					allDeleted = false;
+					Console.WriteLine($"Error al borrar la carpeta FTP {folder}: {ex.Message}");
+
+					// Server unreachable or login refused: the remaining folders would fail the same way
+					if (ex is not WebException { Response: FtpWebResponse })
+						break;
+				}
+			}
+
+			return allDeleted;
 		}
 
 		private List<string?> Designations(List<DesignationViewModel> designations)
