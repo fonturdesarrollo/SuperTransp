@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.Extensions.Options;
+using SuperTransp.Core;
 using SuperTransp.Models;
 using static SuperTransp.Core.Interfaces;
 
@@ -10,11 +12,18 @@ namespace SuperTransp.Controllers
     {
         private readonly ISecurity _security;
         private readonly IGeography _geography;
+        private readonly LoginAttempts _loginAttempts;
+        private readonly IReCaptchaVerifier _reCaptcha;
+        private readonly ReCaptchaOptions _reCaptchaOptions;
 
-        public SecurityController(ISecurity security, IGeography geography)
+        public SecurityController(ISecurity security, IGeography geography, LoginAttempts loginAttempts,
+            IReCaptchaVerifier reCaptcha, IOptions<ReCaptchaOptions> reCaptchaOptions)
         {
             _security = security;
             _geography = geography;
+            _loginAttempts = loginAttempts;
+            _reCaptcha = reCaptcha;
+            _reCaptchaOptions = reCaptchaOptions.Value;
         }
 
         // Métodos auxiliares para validaciones de sesión y acceso
@@ -29,22 +38,36 @@ namespace SuperTransp.Controllers
             foreach (var key in new[]
             {
                 "SecurityUserId", "FullName", "UserLogin", "SecurityGroupId", "StateId", "StateName",
-                "DeviceIP", "LoginAttempts", "SystemVersion", "SecurityGroupName", "SecurityGroupDescription"
+                "DeviceIP", "SystemVersion", "SecurityGroupName", "SecurityGroupDescription"
             })
                 HttpContext.Session.Remove(key);
 
-            return View();
+            // The failed-attempt counters are kept on purpose: reloading the page must not skip the captcha
+            return LoginView();
         }
 
         [HttpPost]
-        public IActionResult Login(SecurityUserViewModel model)
+        public async Task<IActionResult> Login(SecurityUserViewModel model)
         {
             try
             {
-                if (string.IsNullOrEmpty(model.Login) || string.IsNullOrEmpty(model.Password))
+                if (string.IsNullOrWhiteSpace(model.Login) || string.IsNullOrEmpty(model.Password))
                 {
                     ViewBag.InvalidUser = "true";
-                    return View();
+                    return LoginView();
+                }
+
+                // After too many failed attempts the captcha must be solved before the credentials
+                // are even looked up, so they can't be guessed or used to probe for valid users
+                if (_loginAttempts.IsCaptchaRequired(HttpContext))
+                {
+                    var token = Request.Form["g-recaptcha-response"].ToString();
+                    var remoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+                    if (!await _reCaptcha.VerifyAsync(token, remoteIp, HttpContext.RequestAborted))
+                    {
+                        ViewBag.InvalidUser = "captcha";
+                        return LoginView();
+                    }
                 }
 
                 model.Password = _security.Encrypt(model.Password);
@@ -52,25 +75,26 @@ namespace SuperTransp.Controllers
                 if (_security.IsInactiveLogin(model.Login))
                 {
                     ViewBag.InvalidUser = "inactive";
-                    return View();
+                    return LoginView();
                 }
 
                 if (_security.IsBlockedLogin(model.Login))
                 {
                     ViewBag.InvalidUser = "blocked";
-                    return View();
+                    return LoginView();
                 }
 
                 var validUser = _security.GetValidUser(model.Login, model.Password);
 
                 if (validUser != null && validUser.SecurityUserId != 0)
                 {
+                    _loginAttempts.Reset(HttpContext, model.Login);
                     SetUserSession(validUser);
                     return RedirectToAction("Index", "Home");
                 }
 
                 HandleLoginAttempts(model.Login);
-                return View();
+                return LoginView();
             }
             catch (Exception ex)
             {
@@ -92,13 +116,10 @@ namespace SuperTransp.Controllers
             HttpContext.Session.SetString("SecurityGroupDescription", user.SecurityGroupDescription ?? "");
         }
 
+        // Counts the failure; blocks the user in the database when it reaches ReCaptcha:FailedAttemptsBeforeBlock
         private void HandleLoginAttempts(string login)
         {
-            var attempts = HttpContext.Session.GetInt32("LoginAttempts") ?? 0;
-            attempts++;
-            HttpContext.Session.SetInt32("LoginAttempts", attempts);
-
-            if (attempts > 3)
+            if (_loginAttempts.RegisterFailure(HttpContext, login))
             {
                 _security.BlockLogin(login);
                 ViewBag.InvalidUser = "blocked";
@@ -107,6 +128,17 @@ namespace SuperTransp.Controllers
             {
                 ViewBag.InvalidUser = "true";
             }
+        }
+
+        // Login view, with the captcha when the failed attempts reached the limit
+        private IActionResult LoginView()
+        {
+            if (_loginAttempts.IsCaptchaRequired(HttpContext))
+            {
+                ViewData["ReCaptchaSiteKey"] = _reCaptchaOptions.SiteKey;
+            }
+
+            return View("Login");
         }
 
         public IActionResult AddUser()

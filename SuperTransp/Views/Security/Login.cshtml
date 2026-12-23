@@ -2,6 +2,7 @@
 @{
   Layout = "";
   var showAnniversaryImage = DateTime.Today >= new DateTime(2026, 9, 5) && DateTime.Today <= new DateTime(2026, 9, 12);
+  var reCaptchaSiteKey = ViewData["ReCaptchaSiteKey"] as string;
 }
 <!DOCTYPE HTML>
 
@@ -41,6 +42,37 @@
 				pointer-events: none;
 			}
 
+			.captcha-hint {
+				text-align: center;
+				font-size: 0.85em;
+				margin: 0 0 8px;
+			}
+
+			.captcha-box {
+				display: flex;
+				justify-content: center;
+				margin-bottom: 1em;
+			}
+
+			/* The intro panel has a fixed height (24em) on wide screens: grow it with the captcha so the button stays visible */
+			@@media screen and (min-width: 981px) {
+				#main > .panel.intro.has-captcha {
+					height: auto;
+					min-height: 24em;
+				}
+
+				#main > .panel.intro.has-captcha .pic {
+					align-self: stretch;
+					height: auto;
+					overflow: hidden;
+				}
+
+				/* The photo has white borders that the shorter panel crops: zoom in to keep them hidden */
+				#main > .panel.intro.has-captcha .pic img {
+					transform: scale(1.2);
+				}
+			}
+
 			#anniversaryOverlay img {
 				max-width: 90%;
 				max-height: 90%;
@@ -75,7 +107,7 @@
 		<!-- Main -->
 			<div id="main">
 				<!-- Me -->
-					<article id="home" class="panel intro">
+					<article id="home" class="panel intro@(string.IsNullOrEmpty(reCaptchaSiteKey) ? "" : " has-captcha")">
 						<header>
 							<h2>
 							<span class="symbol">
@@ -100,6 +132,12 @@
 								{
 									<div>
 										<h5 style="color: #be3113; text-align:center;">Usuario bloqueado por número de intentos fallidos al iniciar</h5>
+									</div>
+								}
+								else if(ViewBag.InvalidUser == "captcha")
+								{
+									<div>
+										<h5 style="color: #be3113; text-align:center;">Por seguridad, confirme que no es un robot marcando la casilla de verificación</h5>
 									</div>
 								}
 							<div class="form-group row">
@@ -128,6 +166,13 @@
 								</div>
 							</div>
 							<p>
+							@if (!string.IsNullOrEmpty(reCaptchaSiteKey))
+							{
+								<div class="col-12">
+									<p class="captcha-hint">Detectamos varios intentos fallidos. Por seguridad, confirme que no es un robot.</p>
+									<div class="g-recaptcha captcha-box" data-sitekey="@reCaptchaSiteKey"></div>
+								</div>
+							}
 							<div class="col-12">
 								<div style="text-align:center"><input type="submit" value="Entrar" id="saveRequest" /></div>
 							</div>
@@ -157,20 +202,35 @@
 	<script src="~/login_assets/js/util.js"></script>
 	<script src="~/login_assets/js/main.js"></script>
 	@{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+	@if (!string.IsNullOrEmpty(reCaptchaSiteKey))
+	{
+		<script src="https://www.google.com/recaptcha/api.js?hl=es" async defer></script>
+	}
 
 	<script type="text/javascript">
 
-		$("body").on("click", "#saveRequest", function (e) {
+		// On the form's submit (not the button's click) so pressing Enter in a field is validated too
+		$("form").on("submit", function (e) {
 			if (!isOkToSave()) {
 				e.preventDefault();
-			} else {
-				return true;
 			}
 		});
 
 		function isOkToSave() {
-			if ($("#Password").val() == "") {
-				alert("Debe colocar el password");
+			if ($.trim($("#Login").val()) === "") {
+				alert("Debe indicar el usuario");
+				$("#Login").focus();
+				return false;
+			}
+			// The posted field is #PasswordInput; #PasswordVisible (show password) is kept in sync with it
+			if ($("#PasswordInput").val() === "") {
+				alert("Debe indicar la clave");
+				$($("#PasswordInput").css("visibility") === "hidden" ? "#PasswordVisible" : "#PasswordInput").focus();
+				return false;
+			}
+			// Captcha shown after several failed attempts: it must be checked before sending
+			if ($(".g-recaptcha").length && window.grecaptcha && grecaptcha.getResponse() === "") {
+				alert("Debe confirmar que no es un robot marcando la casilla de verificación");
 				return false;
 			}
 			return true;

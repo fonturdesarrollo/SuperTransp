@@ -70,6 +70,11 @@ builder.Services.AddHttpClient("geo", client =>
 	client.DefaultRequestHeaders.UserAgent.ParseAdd("SuperTransp/1.0");
 });
 
+// reCAPTCHA v2 on the login after several failed attempts (section "ReCaptcha"): off while the keys are empty
+builder.Services.Configure<ReCaptchaOptions>(builder.Configuration.GetSection(ReCaptchaOptions.SectionName));
+builder.Services.AddHttpClient<IReCaptchaVerifier, ReCaptchaVerifier>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<LoginAttempts>();
+
 // BDV C2P integration (section "Bdv"): disabled until Bdv:Enabled is true and the API key is configured
 builder.Services.Configure<BdvC2POptions>(builder.Configuration.GetSection("Bdv"));
 builder.Services.AddHttpClient<BdvC2PService>((sp, client) =>

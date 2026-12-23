@@ -1,0 +1,34 @@
+---
+name: publish
+description: Publish a Release build of SuperTransp to a new timestamped folder on the Desktop, ready to copy to IIS. Runs scripts/publish.sh (macOS) or scripts/publish.ps1 (Windows).
+argument-hint: "[parent folder, default Desktop]"
+disable-model-invocation: true
+allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(bash scripts/publish.sh:*), Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1:*), Bash(pwsh -NoProfile -File scripts/publish.ps1:*), Bash(ls:*), Bash(du -sh:*)
+---
+
+Publish SuperTransp now, without asking for confirmation: the user typing /publish is the confirmation.
+Report to the user in Spanish.
+
+1. Go to the repository root (`git rev-parse --show-toplevel`) and note what is being published:
+   - `git branch --show-current` and `git log --oneline -1`
+   - `git status --short`
+   Do not stop for uncommitted changes or for a branch other than `develop`: the script publishes the
+   working folder as it is. Just mention them in the report.
+
+2. Run the publish script from the repository root, with a timeout of 10 minutes:
+   - macOS / Linux: `bash scripts/publish.sh $ARGUMENTS`
+   - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 $ARGUMENTS`
+     (use `pwsh -NoProfile -File scripts/publish.ps1 $ARGUMENTS` if `powershell` is not available)
+   `$ARGUMENTS` is an optional parent folder; leave it out when empty, and the script uses the Desktop.
+
+3. If the script fails, show the compiler errors it printed and stop. Do not change code, retry with
+   other options or publish by hand.
+
+4. If it succeeds, check the folder it printed (`ls` it: `SuperTransp.dll` and `web.config` must be
+   there, `appsettings.json` must not) and report briefly:
+   - the full path of the new folder, its size (`du -sh`), and the branch and commit published
+   - uncommitted changes that went into the build, if any
+   - that it has no `appsettings.json`, so the server keeps its own; if a configuration key was added
+     since the last publish, it must be copied by hand to production's `appsettings.json`
+
+Never commit, push, or copy the folder to the server: this skill only builds the folder.
