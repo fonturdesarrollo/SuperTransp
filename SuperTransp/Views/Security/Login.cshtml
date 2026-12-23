@@ -209,17 +209,23 @@
 
 	<script type="text/javascript">
 
-		$("body").on("click", "#saveRequest", function (e) {
+		// On the form's submit (not the button's click) so pressing Enter in a field is validated too
+		$("form").on("submit", function (e) {
 			if (!isOkToSave()) {
 				e.preventDefault();
-			} else {
-				return true;
 			}
 		});
 
 		function isOkToSave() {
-			if ($("#Password").val() == "") {
-				alert("Debe colocar el password");
+			if ($.trim($("#Login").val()) === "") {
+				alert("Debe indicar el usuario");
+				$("#Login").focus();
+				return false;
+			}
+			// The posted field is #PasswordInput; #PasswordVisible (show password) is kept in sync with it
+			if ($("#PasswordInput").val() === "") {
+				alert("Debe indicar la clave");
+				$($("#PasswordInput").css("visibility") === "hidden" ? "#PasswordVisible" : "#PasswordInput").focus();
 				return false;
 			}
 			// Captcha shown after several failed attempts: it must be checked before sending

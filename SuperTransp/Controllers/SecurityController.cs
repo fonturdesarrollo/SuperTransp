@@ -51,7 +51,7 @@ namespace SuperTransp.Controllers
         {
             try
             {
-                if (string.IsNullOrEmpty(model.Login) || string.IsNullOrEmpty(model.Password))
+                if (string.IsNullOrWhiteSpace(model.Login) || string.IsNullOrEmpty(model.Password))
                 {
                     ViewBag.InvalidUser = "true";
                     return LoginView();
