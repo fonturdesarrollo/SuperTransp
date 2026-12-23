@@ -2,6 +2,7 @@
 @{
   Layout = "";
   var showAnniversaryImage = DateTime.Today >= new DateTime(2026, 9, 5) && DateTime.Today <= new DateTime(2026, 9, 12);
+  var reCaptchaSiteKey = ViewData["ReCaptchaSiteKey"] as string;
 }
 <!DOCTYPE HTML>
 
@@ -39,6 +40,18 @@
 			#anniversaryOverlay.fade-out {
 				opacity: 0;
 				pointer-events: none;
+			}
+
+			.captcha-hint {
+				text-align: center;
+				font-size: 0.85em;
+				margin: 0 0 8px;
+			}
+
+			.captcha-box {
+				display: flex;
+				justify-content: center;
+				margin-bottom: 1em;
 			}
 
 			#anniversaryOverlay img {
@@ -102,6 +115,12 @@
 										<h5 style="color: #be3113; text-align:center;">Usuario bloqueado por número de intentos fallidos al iniciar</h5>
 									</div>
 								}
+								else if(ViewBag.InvalidUser == "captcha")
+								{
+									<div>
+										<h5 style="color: #be3113; text-align:center;">Por seguridad, confirme que no es un robot marcando la casilla de verificación</h5>
+									</div>
+								}
 							<div class="form-group row">
 								<div class="col-12">
 								<span>Usuario</span>
@@ -128,6 +147,13 @@
 								</div>
 							</div>
 							<p>
+							@if (!string.IsNullOrEmpty(reCaptchaSiteKey))
+							{
+								<div class="col-12">
+									<p class="captcha-hint">Detectamos varios intentos fallidos. Por seguridad, confirme que no es un robot.</p>
+									<div class="g-recaptcha captcha-box" data-sitekey="@reCaptchaSiteKey"></div>
+								</div>
+							}
 							<div class="col-12">
 								<div style="text-align:center"><input type="submit" value="Entrar" id="saveRequest" /></div>
 							</div>
@@ -157,6 +183,10 @@
 	<script src="~/login_assets/js/util.js"></script>
 	<script src="~/login_assets/js/main.js"></script>
 	@{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+	@if (!string.IsNullOrEmpty(reCaptchaSiteKey))
+	{
+		<script src="https://www.google.com/recaptcha/api.js?hl=es" async defer></script>
+	}
 
 	<script type="text/javascript">
 
@@ -171,6 +201,11 @@
 		function isOkToSave() {
 			if ($("#Password").val() == "") {
 				alert("Debe colocar el password");
+				return false;
+			}
+			// Captcha shown after several failed attempts: it must be checked before sending
+			if ($(".g-recaptcha").length && window.grecaptcha && grecaptcha.getResponse() === "") {
+				alert("Debe confirmar que no es un robot marcando la casilla de verificación");
 				return false;
 			}
 			return true;
