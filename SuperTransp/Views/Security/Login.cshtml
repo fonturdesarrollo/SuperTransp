@@ -54,6 +54,25 @@
 				margin-bottom: 1em;
 			}
 
+			/* The intro panel has a fixed height (24em) on wide screens: grow it with the captcha so the button stays visible */
+			@@media screen and (min-width: 981px) {
+				#main > .panel.intro.has-captcha {
+					height: auto;
+					min-height: 24em;
+				}
+
+				#main > .panel.intro.has-captcha .pic {
+					align-self: stretch;
+					height: auto;
+					overflow: hidden;
+				}
+
+				/* The photo has white borders that the shorter panel crops: zoom in to keep them hidden */
+				#main > .panel.intro.has-captcha .pic img {
+					transform: scale(1.2);
+				}
+			}
+
 			#anniversaryOverlay img {
 				max-width: 90%;
 				max-height: 90%;
@@ -88,7 +107,7 @@
 		<!-- Main -->
 			<div id="main">
 				<!-- Me -->
-					<article id="home" class="panel intro">
+					<article id="home" class="panel intro@(string.IsNullOrEmpty(reCaptchaSiteKey) ? "" : " has-captcha")">
 						<header>
 							<h2>
 							<span class="symbol">
