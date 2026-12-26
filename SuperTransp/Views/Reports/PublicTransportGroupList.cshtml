@@ -187,7 +187,48 @@
 			
 			$('#loadingSpinner').show();
 
-			$('#publicTransportGroupListDetail').DataTable({
+			// Removes accents but keeps "ñ", which is a different letter
+			function stripAccents(text) {
+				return typeof text === 'string'
+					? text.normalize('NFD').replace(/[\u0300-\u0302\u0304-\u036f]/g, '').normalize('NFC')
+					: text;
+			}
+
+			function normalizeSearch(text) {
+				return stripAccents(text).replace(/\s+/g, ' ');
+			}
+
+			var searchFormatters = $.fn.dataTable.ext.type.search;
+
+			['string', 'html'].forEach(function (type) {
+				var format = searchFormatters[type];
+				searchFormatters[type] = function (data) { return stripAccents(format(data)); };
+			});
+
+			// Smart search already requires every word in some column. This narrows what single words cannot tell apart:
+			// - "con ruta"/"sin ruta" refer to the route column ("con" is also in "conductores")
+			// - a state typed only with route/status words refers to the state column ("bolivar" is also in many names)
+			var routePhrase, searchedState;
+
+			$.fn.dataTable.ext.search.push(function (settings, cells, dataIndex, rowData, counter) {
+				if (counter === 0) {
+					var api = new $.fn.dataTable.Api(settings);
+					var text = api.search().toLowerCase().replace(/"/g, '');
+					var phrase = text.match(/(^|\s)((con|sin) ruta)(?=\s|$)/);
+					var rest = text.replace(/(^|\s)((con|sin) ruta|supervisada|pendiente|n\/a)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+					var isState = rest !== text.trim() && api.column(1).data().toArray().some(function (state) {
+						return stripAccents(state).toLowerCase() === rest;
+					});
+
+					routePhrase = phrase ? phrase[2] : null;
+					searchedState = isState ? rest : null;
+				}
+
+				return (!routePhrase || cells[8].toLowerCase() === routePhrase) &&
+					(!searchedState || cells[1].toLowerCase() === searchedState);
+			});
+
+			var table = $('#publicTransportGroupListDetail').DataTable({
 				ajax: {
 					url: checkExistingUrl,
 					dataSrc: function (json) {
@@ -217,6 +258,7 @@
 						data: 'tieneRuta',
 						// The route column stays hidden until AppSettings:EnablePublicTransportGroupRoutes is true
 						visible: @(PublicTransportGroupService.RoutesEnabled ? "true" : "false"),
+						searchable: @(PublicTransportGroupService.RoutesEnabled ? "true" : "false"),
 						className: 'text-center',
 						render: function (data, type, row) {
 							// Sorting and searching use the same text the user sees
@@ -239,8 +281,11 @@
 					}
 				],
 				stateSave: true,
-				// Smart search splits "con ruta" into "con" and "ruta" and matches them anywhere in the row; match the whole phrase instead
-				search: { smart: false },
+				// States saved before smart search was enabled would turn it off again
+				stateLoadParams: function (settings, data) {
+					data.search.smart = true;
+					data.search.search = normalizeSearch(data.search.search);
+				},
 				language: {
 					sProcessing: "Procesando...",
 					sLengthMenu: "Mostrar _MENU_ registros",
@@ -257,6 +302,11 @@
 						sPrevious: "Anterior"
 					}
 				}
+			});
+
+			// Same search box, but ignoring the accents typed by the user
+			$(table.table().container()).find('.dataTables_filter input').off('.DT').on('input', function () {
+				table.search(normalizeSearch(this.value)).draw();
 			});
 
 			// Exports the rows currently shown (after search/filter) to Excel, with the routes of each organization
