@@ -1124,29 +1124,57 @@ namespace SuperTransp.Core
 			}
 		}
 
+		// Text of a logbook row as shown in the grid; accent and case insensitive
+		private const string LogbookSearchText = @"CONCAT(SecurityLogbookId, ' ',
+				CONVERT(varchar(10), SecurityLogbookDate, 103), ' ',
+				RIGHT(CONCAT('0', (DATEPART(HOUR, SecurityLogbookDate) + 11) % 12 + 1), 2), ':',
+				RIGHT(CONCAT('0', DATEPART(MINUTE, SecurityLogbookDate)), 2), ' ',
+				CASE WHEN DATEPART(HOUR, SecurityLogbookDate) < 12 THEN @Am ELSE @Pm END, ' ',
+				ISNULL(DeviceType, 'NO DISPONIBLE'), ' ', ISNULL(DeviceOperatingSystem, 'NO DISPONIBLE'), ' ',
+				ISNULL(DeviceBrowser, 'NO DISPONIBLE'), ' ', DeviceIP, ' ', UserFullName, ' ', UserLogin, ' ',
+				UserState, ' ', ActionDescription) COLLATE Latin1_General_CI_AI";
+
+		// LIKE wildcards typed by the user are searched literally
+		private static string EscapeLike(string value) =>
+			value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
+
 		public async Task<object> GetLogbookServerSideAsync(
 			int draw, int start, int length, string searchValue,
 			string selectedStateName, string filterType, int securityGroupId)
 		{
-			int currentMonth = DateTime.Now.Month;
-			int currentYear = DateTime.Now.Year;
+			// Whole months, so that in January the previous month is December of the previous year
+			DateTime currentMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+			DateTime fromDate = filterType == "currentMonth" ? currentMonth : currentMonth.AddMonths(-1);
+			DateTime toDate = currentMonth.AddMonths(1);
 
 			bool hasStateFilter = !string.IsNullOrEmpty(selectedStateName) &&
 								  selectedStateName.ToLower() != "todos los estados";
 
-			string dateFilter = filterType == "currentMonth"
-				? $"MONTH(SecurityLogbookDate) = {currentMonth} AND YEAR(SecurityLogbookDate) = {currentYear}"
-				: $"(MONTH(SecurityLogbookDate) IN ({currentMonth}, {currentMonth - 1}) OR (MONTH(SecurityLogbookDate) = 12 AND {currentMonth} = 1)) AND YEAR(SecurityLogbookDate) = {currentYear}";
-
-			string whereClause = $"WHERE {dateFilter}";
+			string whereClause = "WHERE SecurityLogbookDate >= @FromDate AND SecurityLogbookDate < @ToDate";
 			if (securityGroupId != 1) whereClause += "  AND SecurityUserId <> 1";
 			if (hasStateFilter) whereClause += " AND UserState = @StateName";
-			if (!string.IsNullOrEmpty(searchValue))
-				whereClause += @" AND (UserFullName LIKE @Search OR UserLogin LIKE @Search OR DeviceIP LIKE @Search
-					OR ActionDescription LIKE @Search OR DeviceBrowser LIKE @Search
-					OR UserState LIKE @Search OR DeviceType LIKE @Search OR DeviceOperatingSystem LIKE @Search
-					OR CONVERT(varchar(10), SecurityLogbookId) LIKE @Search
-					OR CONVERT(varchar(10), SecurityLogbookDate, 103) LIKE @Search)";
+
+			// Every typed word must appear in some visible column, in any order.
+			// Capped because SQL Server rejects queries with too many parameters
+			string[] searchWords = (searchValue ?? "")
+				.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.Take(200)
+				.ToArray();
+			for (int i = 0; i < searchWords.Length; i++)
+				whereClause += $@" AND {LogbookSearchText} LIKE @Search{i} ESCAPE '\'";
+
+			void AddSearchParameters(SqlCommand cmd)
+			{
+				if (searchWords.Length == 0) return;
+
+				// Same AM/PM text the "fecha" column shows, which depends on the server culture
+				var dateFormat = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat;
+				cmd.Parameters.Add("@Am", SqlDbType.VarChar, 20).Value = dateFormat.AMDesignator;
+				cmd.Parameters.Add("@Pm", SqlDbType.VarChar, 20).Value = dateFormat.PMDesignator;
+				for (int i = 0; i < searchWords.Length; i++)
+					cmd.Parameters.Add($"@Search{i}", SqlDbType.VarChar, 8000).Value = $"%{EscapeLike(searchWords[i])}%";
+			}
 
 			await using var cn = GetConnection();
 			await cn.OpenAsync();
@@ -1155,7 +1183,9 @@ namespace SuperTransp.Core
 			var countCmd = cn.CreateCommand();
 			countCmd.CommandText = $"SELECT COUNT(*) FROM dbo.SecurityLogbook {whereClause}";
 			if (hasStateFilter) countCmd.Parameters.AddWithValue("@StateName", selectedStateName);
-			if (!string.IsNullOrEmpty(searchValue)) countCmd.Parameters.AddWithValue("@Search", $"%{searchValue}%");
+			countCmd.Parameters.Add("@FromDate", SqlDbType.DateTime).Value = fromDate;
+			countCmd.Parameters.Add("@ToDate", SqlDbType.DateTime).Value = toDate;
+			AddSearchParameters(countCmd);
 			int recordsFiltered = (int)await countCmd.ExecuteScalarAsync();
 
 			// DATOS
@@ -1170,7 +1200,9 @@ namespace SuperTransp.Core
 			dataCmd.Parameters.AddWithValue("@Start", start);
 			dataCmd.Parameters.AddWithValue("@Length", length);
 			if (hasStateFilter) dataCmd.Parameters.AddWithValue("@StateName", selectedStateName);
-			 if (!string.IsNullOrEmpty(searchValue)) dataCmd.Parameters.AddWithValue("@Search", $"%{searchValue}%");
+			dataCmd.Parameters.Add("@FromDate", SqlDbType.DateTime).Value = fromDate;
+			dataCmd.Parameters.Add("@ToDate", SqlDbType.DateTime).Value = toDate;
+			AddSearchParameters(dataCmd);
 
 			var data = new List<object>();
 			using var dr = await dataCmd.ExecuteReaderAsync();

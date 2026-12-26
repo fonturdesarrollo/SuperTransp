@@ -15,7 +15,7 @@ ASP.NET Core MVC sobre **.NET 8**, SQL Server, Razor + jQuery, publicada en IIS.
 - Compilar: `dotnet build SuperTransp.sln`
 - Ejecutar: `dotnet watch run --project SuperTransp/SuperTransp.csproj --launch-profile http` → http://localhost:5073
 - En VS Code: F5 ("SuperTransp (web)"), o la tarea `watch`.
-- Publicar para IIS: tarea `publish`, `scripts/publish.sh` (Mac), `scripts/publish.ps1` (Windows) o `/publish` en Claude Code (`.claude/skills/publish/`). Crea una carpeta nueva en el escritorio, sin `appsettings.json`. Si cambias un script, cambia también el otro.
+- Publicar para IIS: tarea `publish`, `scripts/publish.sh` (Mac), `scripts/publish.ps1` (Windows) o `/publish` en Claude Code (`.claude/skills/publish/`). Crea la carpeta `SuperTransp` en el escritorio (si ya existe, la reemplaza), sin `appsettings.json`. Si cambias un script, cambia también el otro.
 - No hay proyecto de pruebas. Verifica compilando y probando en el navegador o contra la BD.
 
 ## Windows y macOS
