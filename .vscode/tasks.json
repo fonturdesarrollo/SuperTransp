@@ -25,7 +25,7 @@
     },
     {
       "label": "publish",
-      "detail": "Publica en Release a una carpeta nueva del escritorio, sin appsettings.json",
+      "detail": "Publica en Release a la carpeta SuperTransp del escritorio (reemplaza la anterior), sin appsettings.json",
       "type": "process",
       "command": "/bin/bash",
       "args": ["${workspaceFolder}/scripts/publish.sh"],
