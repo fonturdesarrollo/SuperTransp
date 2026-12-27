@@ -1,5 +1,6 @@
 ﻿@{
     Layout = null;
+    ViewData["MaintenancePage"] = true;
 }
 
 <!DOCTYPE html>
@@ -7,22 +8,35 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Modo Mantenimiento</title>
+    <title>Sistema en mantenimiento - SuperTransp</title>
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --accent: #0078D7;
+            --accent-dark: #005a9e;
+            --accent-light: #e8f2fb;
+            --accent-rgb: 0, 120, 215;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             margin: 0;
+            padding: 20px;
             font-family: 'Roboto', sans-serif;
             background-color: #f4f6f8;
             color: #333;
             display: flex;
             align-items: center;
             justify-content: center;
-            height: 100vh;
+            min-height: 100vh;
             text-align: center;
         }
 
         .container {
+            width: 100%;
             max-width: 600px;
             padding: 40px;
             background-color: #fff;
@@ -32,41 +46,96 @@
 
         h1 {
             font-size: 2.2rem;
+            margin-top: 0;
             margin-bottom: 20px;
             color: #0078D7;
         }
 
         p {
             font-size: 1.1rem;
+            margin-top: 0;
             margin-bottom: 30px;
         }
 
-/*         .logo {
-            width: 100px;
-            margin-bottom: 100px;
-        } */
-
-        .spinner {
-            border: 4px solid #f3f3f3;
-            border-top: 4px solid #0078D7;
+        .maintenance-icon {
+            width: 92px;
+            height: 92px;
             border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            animation: spin 1s linear infinite;
-            margin: 0 auto 20px;
+            background: var(--accent-light);
+            color: var(--accent-dark);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.4rem;
+            margin: 0 auto 26px;
+            animation: maintenance-pulse 2.4s ease-out infinite;
         }
 
-        @@keyframes spin {
-            0%
+        @@keyframes maintenance-pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(var(--accent-rgb), .28);
+            }
 
-        {
-            transform: rotate(0deg);
+            70%, 100% {
+                box-shadow: 0 0 0 20px rgba(var(--accent-rgb), 0);
+            }
         }
 
-        100% {
-            transform: rotate(360deg);
+        @@media (prefers-reduced-motion: reduce) {
+            .maintenance-icon {
+                animation: none;
+            }
         }
 
+        .maintenance-note {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+            background: #eaf2fd;
+            color: #1a52a0;
+            border-radius: 12px;
+            padding: 14px 16px;
+            font-size: .82rem;
+            margin-top: 24px;
+            text-align: left;
+        }
+
+        .maintenance-actions {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-top: 30px;
+        }
+
+        .maintenance-retry {
+            border: none;
+            border-radius: 999px;
+            padding: 13px 30px;
+            font-weight: 600;
+            font-size: .92rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+            color: #fff;
+            box-shadow: 0 10px 22px rgba(var(--accent-rgb), .32);
+            transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease, background .15s ease;
+        }
+
+        .maintenance-retry:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 12px 26px rgba(var(--accent-rgb), .4);
+            color: #fff;
+        }
+
+        /* Bootstrap Icons 1.11.3 inlined, so the view does not depend on a CDN */
+        .bi {
+            width: 1em;
+            height: 1em;
+            flex-shrink: 0;
+            fill: currentColor;
         }
 
         footer {
@@ -74,14 +143,38 @@
             color: #777;
             margin-top: 30px;
         }
+
+        @@media (max-width: 576px) {
+            .container {
+                padding: 28px 20px;
+            }
+
+            h1 {
+                font-size: 1.7rem;
+            }
+        }
     </style>
 </head>
 <body>
     <div class="container">
-@*         <img src="@Url.Content("~/images/Logo.png")" alt="Logo" /> *@
-        <div class="spinner"></div>
-        <h1>Estamos en mantenimiento</h1>
-        <p>Estamos trabajando para mejorar tu experiencia. Por favor, regresa más tarde.</p>
+        <div class="maintenance-icon">
+            <svg class="bi" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 0 0 1l2.2 3.081a1 1 0 0 0 .815.419h.07a1 1 0 0 1 .708.293l2.675 2.675-2.617 2.654A3.003 3.003 0 0 0 0 13a3 3 0 1 0 5.878-.851l2.654-2.617.968.968-.305.914a1 1 0 0 0 .242 1.023l3.27 3.27a.997.997 0 0 0 1.414 0l1.586-1.586a.997.997 0 0 0 0-1.414l-3.27-3.27a1 1 0 0 0-1.023-.242L10.5 9.5l-.96-.96 2.68-2.643A3.005 3.005 0 0 0 16 3q0-.405-.102-.777l-2.14 2.141L12 4l-.364-1.757L13.777.102a3 3 0 0 0-3.675 3.68L7.462 6.46 4.793 3.793a1 1 0 0 1-.293-.707v-.071a1 1 0 0 0-.419-.814zm9.646 10.646a.5.5 0 0 1 .708 0l2.914 2.915a.5.5 0 0 1-.707.707l-2.915-2.914a.5.5 0 0 1 0-.708M3 11l.471.242.529.026.287.445.445.287.026.529L5 13l-.242.471-.026.529-.445.287-.287.445-.529.026L3 15l-.471-.242L2 14.732l-.287-.445L1.268 14l-.026-.529L1 13l.242-.471.026-.529.445-.287.287-.445.529-.026z" /></svg>
+        </div>
+        <h1>Sistema en mantenimiento</h1>
+        <p>Estamos realizando mejoras en el sistema. Volveremos a estar disponibles en breve.</p>
+
+        <div class="maintenance-note">
+            <svg class="bi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16" /><path d="m8.93 6.588-2.29.287-.082.38.45.083c.294.07.352.176.288.469l-.738 3.468c-.194.897.105 1.319.808 1.319.545 0 1.178-.252 1.465-.598l.088-.416c-.2.176-.492.246-.686.246-.275 0-.375-.193-.304-.533zM9 4.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0" /></svg>
+            <span>Esta página se actualizará automáticamente cuando el sistema esté disponible.</span>
+        </div>
+
+        <div class="maintenance-actions">
+            <button type="button" class="maintenance-retry" id="maintenanceRetry">
+                <svg class="bi" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466" /></svg>
+                Reintentar
+            </button>
+        </div>
+
         <footer>&copy; @DateTime.Now.Year - FONTUR. Todos los derechos reservados.</footer>
     </div>
 </body>
