@@ -408,7 +408,14 @@
                     <p>Usuario: @ViewBag.EmployeeName</p>
                 </div>
             </div>
-            <a href="@Url.Action("Index", "Reports")" class="back-button">← Menú Reportes</a>
+            @if (ViewBag.HasReportsModule == true)
+            {
+                <a href="@Url.Action("Index", "Reports")" class="back-button">← Menú Reportes</a>
+            }
+            else
+            {
+                <a href="@Url.Action("Index", "Home")" class="back-button">← Inicio</a>
+            }
         </div>
     </div>
 

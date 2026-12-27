@@ -90,6 +90,13 @@ namespace SuperTransp.Controllers
                 {
                     _loginAttempts.Reset(HttpContext, model.Login);
                     SetUserSession(validUser);
+
+                    // Not HasAccessToModule: it is always true for the administrators (group 1)
+                    if (_security.GroupHasAccessToModule(validUser.SecurityGroupId, ReportsController.DashboardOnlyModuleId))
+                    {
+                        return RedirectToAction("Dashboard", "Reports");
+                    }
+
                     return RedirectToAction("Index", "Home");
                 }
 
