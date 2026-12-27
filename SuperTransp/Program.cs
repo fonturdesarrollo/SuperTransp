@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.IdentityModel.Tokens;
 using SuperTransp.Core;
 using SuperTransp.Middleware;
@@ -59,6 +60,9 @@ builder.Services.Configure<FormOptions>(options =>
 
 builder.Services.Configure<MaintenanceSettings>(
 	builder.Configuration.GetSection("Maintenance"));
+
+// Adds the maintenance mode watcher script to every view
+builder.Services.AddTransient<ITagHelperComponent, MaintenanceWatcherTagHelperComponent>();
 
 builder.Services.AddSingleton<QrCodeSigner>();
 
@@ -117,13 +121,14 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+// First of all (before Swagger, routing and session): while maintenance mode is on nothing else is available
+app.UseMiddleware<MaintenanceMiddleware>();
+
 app.UseSwagger();
 app.UseSwaggerUI();
 
 app.UseAuthentication();
 app.UseAuthorization();
-
-app.UseMiddleware<MaintenanceMiddleware>();
 
 //app.UseDeveloperExceptionPage();
 

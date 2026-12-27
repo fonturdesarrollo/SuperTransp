@@ -76,7 +76,7 @@ namespace SuperTransp.Core
 			}
 			catch (Exception ex)
 			{
-				throw new Exception("Error al obtener el usuario válido " + _configuration.GetConnectionString("connectionString") + " " + ex.Message, ex);
+				throw new Exception($"Error al obtener el usuario válido {ex.Message}", ex);
 			}
 		}
 

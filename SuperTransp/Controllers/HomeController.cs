@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SuperTransp.Middleware;
 using SuperTransp.Models;
 using System.Diagnostics;
 using static SuperTransp.Core.Interfaces;
@@ -12,13 +13,15 @@ namespace SuperTransp.Controllers
 		private readonly ISecurity _security;
 		private readonly IOptionsSnapshot<MaintenanceSettings> _settings;
 		private readonly IReport _report;
+		private readonly IConfiguration _configuration;
 
-		public HomeController(ILogger<HomeController> logger, ISecurity security, IOptionsSnapshot<MaintenanceSettings> settings, IReport report)
+		public HomeController(ILogger<HomeController> logger, ISecurity security, IOptionsSnapshot<MaintenanceSettings> settings, IReport report, IConfiguration configuration)
 		{
 			_logger = logger;
 			_security = security;
 			_settings = settings;
 			_report = report;
+			_configuration = configuration;
 		}
 
 		public IActionResult Index()
@@ -60,8 +63,19 @@ namespace SuperTransp.Controllers
 			return View();
 		}
 
+		// MaintenanceMiddleware sends every page here while maintenance mode is on
+		[AcceptVerbs("GET", "HEAD")]
 		public IActionResult Maintenance()
 		{
+			if (!MaintenanceMiddleware.IsEnabled(_configuration))
+			{
+				return RedirectToAction("Index");
+			}
+
+			Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+			Response.Headers.RetryAfter = MaintenanceMiddleware.RetryAfterSeconds;
+			Response.Headers.CacheControl = "no-store";
+
 			return View();
 		}
 

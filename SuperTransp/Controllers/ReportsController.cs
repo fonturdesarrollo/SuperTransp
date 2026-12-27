@@ -13,6 +13,9 @@ namespace SuperTransp.Controllers
 {
 	public class ReportsController : Controller
 	{
+		// Module "Solo Dashboard": its groups land on Dashboard after login (Database/SecurityModule_solo_dashboard.sql)
+		public const int DashboardOnlyModuleId = 42;
+
 		private readonly ISupervision _supervision;
 		private readonly ISecurity _security;
 		private readonly IPublicTransportGroup _publicTransportGroup;
@@ -734,12 +737,22 @@ namespace SuperTransp.Controllers
 				{
 					int? groupId = HttpContext.Session.GetInt32("SecurityGroupId");
 
-					if (groupId is null ||
-						(groupId != 1 && !_security.GroupHasAccessToModule(groupId.Value, 4)) ||
-						(groupId == 1 ? false : !_security.GroupHasAccessToModule(groupId.Value, 23)))
+					if (groupId is null)
 					{
 						return RedirectToAction("Login", "Security");
 					}
+
+					bool hasReportsModule = groupId == 1 || _security.GroupHasAccessToModule(groupId.Value, 4);
+
+					if (groupId != 1 &&
+						!(hasReportsModule && _security.GroupHasAccessToModule(groupId.Value, 23)) &&
+						!_security.GroupHasAccessToModule(groupId.Value, DashboardOnlyModuleId))
+					{
+						return RedirectToAction("Login", "Security");
+					}
+
+					// Without module 4 the reports menu sends the user to the login, which closes the session
+					ViewBag.HasReportsModule = hasReportsModule;
 
 					List<PublicTransportGroupViewModel> model = new();
 
