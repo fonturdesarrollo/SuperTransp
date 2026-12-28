@@ -15,6 +15,7 @@ namespace SuperTransp.Models
 
 		public string? Password { get; set; }
 		public string? NewPassword { get; set; }
+		public bool MustChangePassword { get; set; }
 
 		[Required(ErrorMessage = "El nombre completo es requerido")]
 		public string? FullName { get; set; }

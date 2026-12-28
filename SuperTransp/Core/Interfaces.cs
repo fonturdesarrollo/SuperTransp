@@ -27,11 +27,9 @@ namespace SuperTransp.Core
 			public int AddOrEditModule(SecurityModuleModel model);
 			public int AddOrEditGroupModules(SecurityGroupModuleModel model);
 			public int DeleteGroupModules(int securityGroupModuleId);
-			public int ChangePassword(SecurityUserViewModel model);
-			public void ResetPassword(int securityUserId, string encryptedPassword);
+			public void SetPassword(int securityUserId, string password, bool mustChange);
+			public void ResetPassword(int securityUserId, string temporaryPassword);
 			public bool OldPasswordValid(int securityUserId, string oldPassword);
-			public string? Encrypt(string plainText);
-			public string? Decrypt(string encryptedText);
 			public int AddLogbook(int processId, bool isDeleteAction, string actionDescription);
 			public bool IsTotalAccess(int securityModuleId);
 			public bool IsUpdateAccess(int securityModuleId);
