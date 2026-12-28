@@ -126,6 +126,13 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+// Maintenance task from the command line: does its work and ends without starting the web site
+if (TemporaryPasswordsCommand.IsRequested(args))
+{
+	Environment.ExitCode = TemporaryPasswordsCommand.Run(app.Services, args);
+	return;
+}
+
 // First of all (before Swagger, routing and session): while maintenance mode is on nothing else is available
 app.UseMiddleware<MaintenanceMiddleware>();
 

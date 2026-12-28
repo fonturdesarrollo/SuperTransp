@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace SuperTransp.Middleware
@@ -11,6 +12,9 @@ namespace SuperTransp.Middleware
 	{
 		// Tells an expired session (wwwroot/js/session-expired.js opens the login) from a 401 for lack of permission
 		public const string HeaderName = "X-Session-Expired";
+
+		// Session value: 1 while the user has a temporary password
+		public const string MustChangePasswordKey = "MustChangePassword";
 
 		public void OnAuthorization(AuthorizationFilterContext context)
 		{
@@ -25,6 +29,7 @@ namespace SuperTransp.Middleware
 
 			if (httpContext.Session.GetInt32("SecurityUserId") > 0 && httpContext.Session.GetInt32("SecurityGroupId") > 0)
 			{
+				RequirePasswordChange(context);
 				return;
 			}
 
@@ -39,6 +44,23 @@ namespace SuperTransp.Middleware
 			{
 				StatusCode = StatusCodes.Status401Unauthorized
 			};
+		}
+
+		// With a temporary password the only thing the user can do is to change it
+		private static void RequirePasswordChange(AuthorizationFilterContext context)
+		{
+			if (context.HttpContext.Session.GetInt32(MustChangePasswordKey) != 1 ||
+				context.ActionDescriptor is ControllerActionDescriptor
+				{
+					ControllerName: "Security", ActionName: "ChangePassword" or "CheckOldPasswordExist"
+				})
+			{
+				return;
+			}
+
+			context.Result = IsPageRequest(context.HttpContext.Request)
+				? new RedirectToActionResult("ChangePassword", "Security", null)
+				: new JsonResult(new { success = false, message = "Debe cambiar su clave temporal." }) { StatusCode = StatusCodes.Status403Forbidden };
 		}
 
 		// Browsers ask for text/html when they open a page or submit a form; AJAX calls do not

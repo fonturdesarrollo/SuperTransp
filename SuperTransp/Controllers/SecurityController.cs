@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 using SuperTransp.Core;
 using SuperTransp.Models;
 using static SuperTransp.Core.Interfaces;
-using System.Security.Cryptography;
+using SuperTransp.Middleware;
 
 namespace SuperTransp.Controllers
 {
@@ -85,8 +85,6 @@ namespace SuperTransp.Controllers
                     }
                 }
 
-                model.Password = _security.Encrypt(model.Password);
-
                 if (_security.IsInactiveLogin(model.Login))
                 {
                     ViewBag.InvalidUser = "inactive";
@@ -106,13 +104,10 @@ namespace SuperTransp.Controllers
                     _loginAttempts.Reset(HttpContext, model.Login);
                     SetUserSession(validUser);
 
-                    // Not HasAccessToModule: it is always true for the administrators (group 1)
-                    if (_security.GroupHasAccessToModule(validUser.SecurityGroupId, ReportsController.DashboardOnlyModuleId))
-                    {
-                        return RedirectToAction("Dashboard", "Reports");
-                    }
+                    if (validUser.MustChangePassword)
+                        return RedirectToAction("ChangePassword");
 
-                    return RedirectToAction("Index", "Home");
+                    return RedirectToStartPage(validUser.SecurityGroupId);
                 }
 
                 HandleLoginAttempts(model.Login);
@@ -124,8 +119,20 @@ namespace SuperTransp.Controllers
             }
         }
 
+        private IActionResult RedirectToStartPage(int securityGroupId)
+        {
+            // Not HasAccessToModule: it is always true for the administrators (group 1)
+            if (_security.GroupHasAccessToModule(securityGroupId, ReportsController.DashboardOnlyModuleId))
+            {
+                return RedirectToAction("Dashboard", "Reports");
+            }
+
+            return RedirectToAction("Index", "Home");
+        }
+
         private void SetUserSession(SecurityUserViewModel user)
         {
+            HttpContext.Session.SetInt32(RequireSessionFilter.MustChangePasswordKey, user.MustChangePassword ? 1 : 0);
             HttpContext.Session.SetInt32("SecurityUserId", user.SecurityUserId);
             HttpContext.Session.SetString("FullName", user.FullName ?? "");
             HttpContext.Session.SetString("UserLogin", user.Login ?? "");
@@ -216,7 +223,14 @@ namespace SuperTransp.Controllers
                     return RedirectToAction("Login", "Security");
 
                 model.SecurityUserId = 0; // This form only creates users
-                model.Password = _security.Encrypt(model.Password);
+
+                var passwordError = PasswordPolicy.Validate(model.Password, model.Login, model.SecurityUserDocumentIdNumber);
+                if (passwordError != null)
+                {
+                    TempData["ErrorMessage"] = passwordError;
+                    return RedirectToAction("AddUser");
+                }
+
                 int securityUserId = _security.AddOrEditUser(model);
 
                 if (securityUserId > 0)
@@ -291,8 +305,6 @@ namespace SuperTransp.Controllers
                 // Both the stored user and the submitted values must be in scope
                 if (!CanManageUser(currentUser.SecurityGroupId, currentUser.StateId) || !CanManageUser(model.SecurityGroupId, model.StateId))
                     return RedirectToAction("UserList");
-
-                model.Password = currentUser.Password;
 
                 _security.AddOrEditUser(model);
 
@@ -703,16 +715,30 @@ namespace SuperTransp.Controllers
                 // Always the logged-in user: the id of the form could be the one of someone else
                 model.SecurityUserId = HttpContext.Session.GetInt32("SecurityUserId") ?? 0;
 
-                if (string.IsNullOrEmpty(model.Password) || string.IsNullOrEmpty(model.NewPassword) ||
-                    !_security.OldPasswordValid(model.SecurityUserId, _security.Encrypt(model.Password)))
+                if (string.IsNullOrEmpty(model.Password) || !_security.OldPasswordValid(model.SecurityUserId, model.Password))
                 {
                     ModelState.AddModelError(nameof(model.Password), "Clave anterior incorrecta");
                     return View(model);
                 }
 
-                model.NewPassword = _security.Encrypt(model.NewPassword);
+                var user = _security.GetUserById(model.SecurityUserId);
+                var passwordError = model.NewPassword == model.Password
+                    ? "La nueva clave debe ser distinta de la anterior."
+                    : PasswordPolicy.Validate(model.NewPassword, user.Login, user.SecurityUserDocumentIdNumber);
 
-                _security.ChangePassword(model);
+                if (passwordError != null)
+                {
+                    ModelState.AddModelError(nameof(model.NewPassword), passwordError);
+                    return View(model);
+                }
+
+                _security.SetPassword(model.SecurityUserId, model.NewPassword!, mustChange: false);
+
+                if (HttpContext.Session.GetInt32(RequireSessionFilter.MustChangePasswordKey) == 1)
+                {
+                    HttpContext.Session.SetInt32(RequireSessionFilter.MustChangePasswordKey, 0);
+                    return RedirectToStartPage(user.SecurityGroupId);
+                }
 
                 TempData["SuccessMessage"] = "Clave cambiada correctamente";
 
@@ -734,10 +760,10 @@ namespace SuperTransp.Controllers
 				if (!HasAccessToModule(9) || !HasAccessToModule(31) || user.SecurityUserId == 0 || !CanManageUser(user.SecurityGroupId, user.StateId))
 					return Json(new { success = false, message = "No tiene permiso para restablecer la clave de este usuario." });
 
-				// Random and shown only once, to whoever resets it. Without characters that are easy to confuse (0/O, 1/l/I)
-				var temporaryPassword = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", 12);
+				// Shown only once, to whoever resets it; the user has to change it at the next login
+				var temporaryPassword = PasswordPolicy.GenerateTemporary();
 
-				_security.ResetPassword(securityUserId, _security.Encrypt(temporaryPassword)!);
+				_security.ResetPassword(securityUserId, temporaryPassword);
 
 				return Json(new { success = true, temporaryPassword });
 			}
@@ -747,6 +773,8 @@ namespace SuperTransp.Controllers
 			}
 		}
 
+		// POST so the password is not written to the IIS logs as part of the URL
+		[HttpPost]
 		public JsonResult CheckOldPasswordExist(string paramValue1)
         {
             if (!IsUserLoggedIn())
@@ -754,9 +782,7 @@ namespace SuperTransp.Controllers
 
             int securityUserId = (int)HttpContext.Session.GetInt32("SecurityUserId");
 
-            paramValue1 = _security.Encrypt(paramValue1);
-
-            var oldPasswordValid = _security.OldPasswordValid(securityUserId, paramValue1);
+            var oldPasswordValid = !string.IsNullOrEmpty(paramValue1) && _security.OldPasswordValid(securityUserId, paramValue1);
 
             if (!oldPasswordValid)
             {

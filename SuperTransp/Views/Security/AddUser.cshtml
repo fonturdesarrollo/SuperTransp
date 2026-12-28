@@ -43,6 +43,10 @@
 								@TempData["SuccessMessage"]
 							</div>
 						}
+						@if (TempData["ErrorMessage"] != null)
+						{
+							<div class="alert alert-danger">@TempData["ErrorMessage"]</div>
+						}
 					</a>
 				</div>
 				<!-- Nav -->
@@ -88,7 +92,7 @@
 								<span asp-validation-for="Login" class="text-danger"></span>
 							</div>
 							<div class="col-4">
-								<strong>Clave:</strong>
+								<strong>Clave temporal:</strong>
 								@Html.PasswordFor(x => x.Password, new { placeholder = "Clave", maxlength = "50" })
 								<span asp-validation-for="Password" class="text-danger"></span>
 							</div>
@@ -226,7 +230,14 @@
 
 			if ($("#Password").val() == "" && !firstInvalidField) {
 				firstInvalidField = "#Password";
-				message = "Debe seleccionar el password";
+				message = "Debe colocar la clave";
+			}
+
+			// Same rules as PasswordPolicy, which checks them again on the server
+			const password = $("#Password").val();
+			if ((password.length < @SuperTransp.Core.PasswordPolicy.MinimumLength || !/\p{L}/u.test(password) || !/\d/.test(password)) && !firstInvalidField) {
+				firstInvalidField = "#Password";
+				message = "La clave debe tener al menos @SuperTransp.Core.PasswordPolicy.MinimumLength caracteres, con letras y números";
 			}
 
 			if ($("#SecurityGroupId").val() == "" && !firstInvalidField) {

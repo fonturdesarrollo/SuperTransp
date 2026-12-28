@@ -4,7 +4,8 @@ using static SuperTransp.Core.Interfaces;
 using System.Text.RegularExpressions;
 using System.Reflection;
 using System.Data;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -13,17 +14,20 @@ namespace SuperTransp.Core
     public class Security : ISecurity
     {
         private readonly IConfiguration _configuration;
-		private string Key = string.Empty;
 		private readonly IHttpContextAccessor _httpContextAccessor;
 		private const string allowedCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 		private static RSA rsa = RSA.Create();
 		private readonly ClientInfoService _clientInfoService;
 
+		private static readonly PasswordHasher<SecurityUserViewModel> _passwordHasher =
+			new(Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
+		private static readonly SecurityUserViewModel _hashOwner = new(); // Required by PasswordHasher, which does not use it
+		private static readonly string _unknownUserHash = _passwordHasher.HashPassword(_hashOwner, Guid.NewGuid().ToString());
+
 		public Security(IConfiguration configuration, IHttpContextAccessor httpContextAccessor, ClientInfoService clientInfoService)
 		{
 			this._configuration = configuration;
 			this._httpContextAccessor = httpContextAccessor;
-			this.Key = _configuration["Cryptography:Key"];
 			_clientInfoService = clientInfoService;
 		}
 
@@ -45,15 +49,15 @@ namespace SuperTransp.Core
 					}
 
 					SecurityUserViewModel user = new();
-					SqlCommand cmd = new("SELECT dbo.SecurityUser.SecurityUserId, dbo.SecurityUser.SecurityUserDocumentIdNumber, dbo.SecurityUser.Login, dbo.SecurityUser.Password, " +
+					string? passwordHash = null;
+					SqlCommand cmd = new("SELECT dbo.SecurityUser.SecurityUserId, dbo.SecurityUser.SecurityUserDocumentIdNumber, dbo.SecurityUser.Login, dbo.SecurityUser.PasswordHash, dbo.SecurityUser.MustChangePassword, " +
 					" dbo.SecurityUser.FullName, dbo.SecurityUser.SecurityGroupId, " +
 					" dbo.SecurityUser.SecurityStatusId, dbo.State.StateId, dbo.State.StateName, dbo.SecurityUser.SecurityUserDateAdded, dbo.SecurityGroup.SecurityGroupName, dbo.SecurityGroup.SecurityGroupDescription" +
 					" FROM  dbo.SecurityUser INNER JOIN  dbo.State ON dbo.SecurityUser.StateId = dbo.State.StateId " +
 					" INNER JOIN  dbo.SecurityGroup ON dbo.SecurityUser.SecurityGroupId = dbo.SecurityGroup.SecurityGroupId " +
-					" WHERE  (dbo.SecurityUser.Login = @Login) AND (dbo.SecurityUser.Password = @Password)", sqlConnection);
+					" WHERE  (dbo.SecurityUser.Login = @Login)", sqlConnection);
 
 					cmd.Parameters.AddWithValue("@Login", login);
-					cmd.Parameters.AddWithValue("@Password", password);
 
 					using (SqlDataReader dr = cmd.ExecuteReader())
 					{
@@ -62,7 +66,8 @@ namespace SuperTransp.Core
 							user.SecurityUserId = (int)dr["SecurityUserId"];
 							user.FullName = (string)dr["FullName"];
 							user.Login = (string)dr["Login"];
-							user.Password = (string)dr["Password"];
+							passwordHash = dr["PasswordHash"] as string;
+							user.MustChangePassword = (bool)dr["MustChangePassword"];
 							user.SecurityGroupId = (int)dr["SecurityGroupId"];
 							user.StateId = (int)dr["StateId"];
 							user.StateName = (string)dr["StateName"];
@@ -70,6 +75,12 @@ namespace SuperTransp.Core
 							user.SecurityGroupDescription = (string)dr["SecurityGroupDescription"];
 						}
 					}
+
+					// Without a user or a hash it is verified anyway, so the response time does not reveal which logins exist
+					var verification = _passwordHasher.VerifyHashedPassword(_hashOwner, passwordHash ?? _unknownUserHash, password);
+
+					if (passwordHash == null || verification == PasswordVerificationResult.Failed)
+						return new SecurityUserViewModel();
 
 					return user;
 				}
@@ -377,7 +388,10 @@ namespace SuperTransp.Core
 						cmd.Parameters.AddWithValue("@SecurityUserId", model.SecurityUserId);
 						cmd.Parameters.AddWithValue("@SecurityUserDocumentIdNumber", model.SecurityUserDocumentIdNumber);
 						cmd.Parameters.AddWithValue("@Login", model.Login);
-						cmd.Parameters.AddWithValue("@Password", model.Password);
+						// Only used to create the user; the procedure ignores it when editing
+						cmd.Parameters.AddWithValue("@PasswordHash", model.SecurityUserId == 0 && !string.IsNullOrEmpty(model.Password)
+							? _passwordHasher.HashPassword(_hashOwner, model.Password)
+							: DBNull.Value);
 						cmd.Parameters.AddWithValue("@FullName", model.FullName.ToUpper());
 						cmd.Parameters.AddWithValue("@SecurityGroupId", model.SecurityGroupId);
 						cmd.Parameters.AddWithValue("@SecurityStatusId", model.SecurityStatusId);
@@ -420,7 +434,6 @@ namespace SuperTransp.Core
 							user.SecurityUserDocumentIdNumber = (int)dr["SecurityUserDocumentIdNumber"];
 							user.FullName = (string)dr["FullName"];
 							user.Login = (string)dr["Login"];
-							user.Password = (string)dr["Password"];
 							user.SecurityGroupId = (int)dr["SecurityGroupId"];
 							user.StateId = (int)dr["StateId"];
 							user.SecurityStatusId = (int)dr["SecurityStatusId"];
@@ -490,7 +503,6 @@ namespace SuperTransp.Core
 							{
 								SecurityUserDocumentIdNumber = (int)dr["SecurityUserDocumentIdNumber"],
 								Login = (string)dr["Login"],
-								Password = (string)dr["Password"],
 								FullName = (string)dr["FullName"],
 								StateName = (string)dr["StateName"],
 								SecurityGroupName = (string)dr["SecurityGroupName"],
@@ -540,7 +552,6 @@ namespace SuperTransp.Core
 							{
 								SecurityUserDocumentIdNumber = (int)dr["SecurityUserDocumentIdNumber"],
 								Login = (string)dr["Login"],
-								Password = (string)dr["Password"],
 								FullName = (string)dr["FullName"],
 								StateName = (string)dr["StateName"],
 								SecurityGroupName = (string)dr["SecurityGroupName"],
@@ -634,7 +645,6 @@ namespace SuperTransp.Core
 							{
 								SecurityUserDocumentIdNumber = (int)dr["SecurityUserDocumentIdNumber"],
 								Login = (string)dr["Login"],
-								Password = (string)dr["Password"],
 								FullName = (string)dr["FullName"],
 								StateName = (string)dr["StateName"],
 								SecurityGroupName = (string)dr["SecurityGroupName"],
@@ -937,33 +947,27 @@ namespace SuperTransp.Core
 			}
 		}
 
-		public int ChangePassword(SecurityUserViewModel model)
+		// The password arrives as typed and is only stored as a hash. With mustChange the user has to choose another one
+		// at the next login (temporary passwords).
+		public void SetPassword(int securityUserId, string password, bool mustChange)
 		{
-			int result = 0;
 			try
 			{
 				using (SqlConnection sqlConnection = GetConnection())
 				{
-					if (sqlConnection.State == ConnectionState.Closed)
+					sqlConnection.Open();
+
+					using SqlCommand cmd = new("Security_ChangePassword", sqlConnection)
 					{
-						sqlConnection.Open();
-					}
+						CommandType = System.Data.CommandType.StoredProcedure
+					};
 
-					if (model != null)
-					{
-						SqlCommand cmd = new("Security_ChangePassword", sqlConnection)
-						{
-							CommandType = System.Data.CommandType.StoredProcedure
-						};
+					cmd.Parameters.AddWithValue("@SecurityUserId", securityUserId);
+					cmd.Parameters.AddWithValue("@PasswordHash", _passwordHasher.HashPassword(_hashOwner, password));
+					cmd.Parameters.AddWithValue("@MustChangePassword", mustChange);
 
-						cmd.Parameters.AddWithValue("@SecurityUserId", model.SecurityUserId);
-						cmd.Parameters.AddWithValue("@Password", model.NewPassword);
-
-						result = Convert.ToInt32(cmd.ExecuteScalar());
-					}
+					cmd.ExecuteNonQuery();
 				}
-
-				return result;
 			}
 			catch (Exception ex)
 			{
@@ -971,10 +975,9 @@ namespace SuperTransp.Core
 			}
 		}
 
-		// Security_ResetPassword is not used: it always sets the same password
-		public void ResetPassword(int securityUserId, string encryptedPassword)
+		public void ResetPassword(int securityUserId, string temporaryPassword)
 		{
-			ChangePassword(new SecurityUserViewModel { SecurityUserId = securityUserId, NewPassword = encryptedPassword });
+			SetPassword(securityUserId, temporaryPassword, mustChange: true);
 
 			AddLogbook(0, false, $"Restablecio la clave del usuario con Id {securityUserId}");
 		}
@@ -985,63 +988,18 @@ namespace SuperTransp.Core
 			{
 				using (SqlConnection sqlConnection = GetConnection())
 				{
-					if (sqlConnection.State == ConnectionState.Closed)
-					{
-						sqlConnection.Open();
-					}
+					sqlConnection.Open();
 
-					using (SqlCommand cmd = new SqlCommand("SELECT * FROM SecurityUser WHERE SecurityUserId = @SecurityUserId AND Password = @Password", sqlConnection))
-					{
-						cmd.Parameters.Add("@SecurityUserId", SqlDbType.Int).Value = securityUserId;
-						cmd.Parameters.Add("@Password", SqlDbType.VarChar).Value = oldPassword;
+					using SqlCommand cmd = new("SELECT PasswordHash FROM SecurityUser WHERE SecurityUserId = @SecurityUserId", sqlConnection);
+					cmd.Parameters.Add("@SecurityUserId", SqlDbType.Int).Value = securityUserId;
 
-						using (SqlDataReader dr = cmd.ExecuteReader())
-						{
-							return dr.HasRows;
-						}
-					}
+					return cmd.ExecuteScalar() is string passwordHash &&
+						_passwordHasher.VerifyHashedPassword(_hashOwner, passwordHash, oldPassword) != PasswordVerificationResult.Failed;
 				}
 			}
 			catch (Exception ex)
 			{
 				throw new Exception("Error al verificar el password anterior", ex);
-			}
-		}
-
-		public string? Encrypt(string plainText)
-		{
-			using (Aes aes = Aes.Create())
-			{
-				aes.Key = Encoding.UTF8.GetBytes(Key);
-				aes.IV = new byte[16];
-
-				using (var encryptor = aes.CreateEncryptor(aes.Key, aes.IV))
-				using (var ms = new MemoryStream())
-				{
-					using (var cs = new CryptoStream(ms, encryptor, CryptoStreamMode.Write))
-					using (var writer = new StreamWriter(cs))
-					{
-						writer.Write(plainText);
-					}
-					return Convert.ToBase64String(ms.ToArray());
-				}
-			}
-		}
-
-		public string Decrypt(string encryptedText)
-		{
-			using (Aes aes = Aes.Create())
-			{
-				aes.Key = Encoding.UTF8.GetBytes(Key);
-				aes.IV = new byte[16];
-
-				using (var decryptor = aes.CreateDecryptor(aes.Key, aes.IV))
-				using (var ms = new MemoryStream(Convert.FromBase64String(encryptedText)))
-				using (var cs = new CryptoStream(ms, decryptor, CryptoStreamMode.Read))
-				using (var reader = new StreamReader(cs))
-				{
-					return reader.ReadToEnd();
-				}
 			}
 		}
 
