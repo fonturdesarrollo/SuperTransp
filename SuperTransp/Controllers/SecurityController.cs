@@ -36,14 +36,18 @@ namespace SuperTransp.Controllers
             _security.GroupHasAccessToModule(GetSessionInt("SecurityGroupId") ?? 0, moduleId);
 
         // Same scope as the lists of the user forms: administrators (group 1) manage everyone; the others, only users of
-        // their own group and, without the states module (6), of their own state. Never trust the values of the form alone.
+        // the groups assigned to theirs (table SecurityGroupAccessToGroup, never the administrators) and, without the
+        // states module (6), of their own state. Never trust the values of the form alone.
         private bool CanManageUser(int userGroupId, int userStateId)
         {
             int? groupId = GetSessionInt("SecurityGroupId");
 
             if (groupId == 1) return true;
 
-            return userGroupId == groupId && (HasAccessToModule(6) || userStateId == GetSessionInt("StateId"));
+            if (groupId is null || userGroupId == 1) return false;
+
+            return _security.GetGroupById(groupId.Value).Any(group => group.SecurityGroupId == userGroupId) &&
+                (HasAccessToModule(6) || userStateId == GetSessionInt("StateId"));
         }
 
         [AllowAnonymous]
