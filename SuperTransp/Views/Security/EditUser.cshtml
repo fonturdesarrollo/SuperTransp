@@ -199,13 +199,22 @@
 
 				$.ajax({
 					url: checkExistingUrl,
+					type: 'POST',
 					data: {
-						securityUserId: securityUserId
+						securityUserId: securityUserId,
+						__RequestVerificationToken: $('input[name="__RequestVerificationToken"]').val()
 					},
 					success: function (data) {
-						alert("Clave restablecida correctamente a: 1");
+						if (data.success) {
+							// prompt instead of alert so the password can be copied
+							prompt("Clave temporal del usuario. Cópiela ahora, no se volverá a mostrar:", data.temporaryPassword);
+						} else {
+							alert(data.message);
+						}
 					},
-					cache: false
+					error: function () {
+						alert("No se pudo restablecer la clave. Intente nuevamente.");
+					}
 				});
 			} else {
 				console.log("Acción cancelada por el usuario.");

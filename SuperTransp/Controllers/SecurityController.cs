@@ -1,10 +1,12 @@
 ﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.Extensions.Options;
 using SuperTransp.Core;
 using SuperTransp.Models;
 using static SuperTransp.Core.Interfaces;
+using System.Security.Cryptography;
 
 namespace SuperTransp.Controllers
 {
@@ -33,6 +35,18 @@ namespace SuperTransp.Controllers
             GetSessionInt("SecurityGroupId") == 1 ||
             _security.GroupHasAccessToModule(GetSessionInt("SecurityGroupId") ?? 0, moduleId);
 
+        // Same scope as the lists of the user forms: administrators (group 1) manage everyone; the others, only users of
+        // their own group and, without the states module (6), of their own state. Never trust the values of the form alone.
+        private bool CanManageUser(int userGroupId, int userStateId)
+        {
+            int? groupId = GetSessionInt("SecurityGroupId");
+
+            if (groupId == 1) return true;
+
+            return userGroupId == groupId && (HasAccessToModule(6) || userStateId == GetSessionInt("StateId"));
+        }
+
+        [AllowAnonymous]
         public IActionResult Login()
         {
             foreach (var key in new[]
@@ -46,6 +60,7 @@ namespace SuperTransp.Controllers
             return LoginView();
         }
 
+        [AllowAnonymous]
         [HttpPost]
         public async Task<IActionResult> Login(SecurityUserViewModel model)
         {
@@ -197,6 +212,10 @@ namespace SuperTransp.Controllers
                 if (!IsUserLoggedIn() || !ModelState.IsValid || !HasAccessToModule(8))
                     return RedirectToAction("Login", "Security");
 
+                if (!CanManageUser(model.SecurityGroupId, model.StateId))
+                    return RedirectToAction("Login", "Security");
+
+                model.SecurityUserId = 0; // This form only creates users
                 model.Password = _security.Encrypt(model.Password);
                 int securityUserId = _security.AddOrEditUser(model);
 
@@ -221,6 +240,10 @@ namespace SuperTransp.Controllers
                 return RedirectToAction("Login", "Security");
 
             var model = _security.GetUserById(securityUserId);
+
+            if (!CanManageUser(model.SecurityGroupId, model.StateId))
+                return RedirectToAction("UserList");
+
             int? groupId = GetSessionInt("SecurityGroupId");
             int? stateId = GetSessionInt("StateId");
 
@@ -263,8 +286,13 @@ namespace SuperTransp.Controllers
                 if (!IsUserLoggedIn() || !ModelState.IsValid || !HasAccessToModule(9))
                     return RedirectToAction("Login", "Security");
 
-                var currentPassword = _security.GetUserById(model.SecurityUserId);
-                model.Password = currentPassword.Password;
+                var currentUser = _security.GetUserById(model.SecurityUserId);
+
+                // Both the stored user and the submitted values must be in scope
+                if (!CanManageUser(currentUser.SecurityGroupId, currentUser.StateId) || !CanManageUser(model.SecurityGroupId, model.StateId))
+                    return RedirectToAction("UserList");
+
+                model.Password = currentUser.Password;
 
                 _security.AddOrEditUser(model);
 
@@ -526,6 +554,11 @@ namespace SuperTransp.Controllers
                 if (!IsUserLoggedIn() || !ModelState.IsValid)
                     return RedirectToAction("Login", "Security");
 
+                if (HttpContext.Session.GetInt32("SecurityGroupId") != 1)
+                {
+                    return RedirectToAction("Login", "Security");
+                }
+
                 _security.AddOrEditModule(model);
 
                 return RedirectToAction("EditModule", new { securityModuleId = model.SecurityModuleId });
@@ -667,9 +700,19 @@ namespace SuperTransp.Controllers
                 if (!IsUserLoggedIn() || !ModelState.IsValid)
                     return RedirectToAction("Login", "Security");
 
+                // Always the logged-in user: the id of the form could be the one of someone else
+                model.SecurityUserId = HttpContext.Session.GetInt32("SecurityUserId") ?? 0;
+
+                if (string.IsNullOrEmpty(model.Password) || string.IsNullOrEmpty(model.NewPassword) ||
+                    !_security.OldPasswordValid(model.SecurityUserId, _security.Encrypt(model.Password)))
+                {
+                    ModelState.AddModelError(nameof(model.Password), "Clave anterior incorrecta");
+                    return View(model);
+                }
+
                 model.NewPassword = _security.Encrypt(model.NewPassword);
 
-                int securityGroupModuleId = _security.ChangePassword(model);
+                _security.ChangePassword(model);
 
                 TempData["SuccessMessage"] = "Clave cambiada correctamente";
 
@@ -681,22 +724,26 @@ namespace SuperTransp.Controllers
             }
         }
 
+		[HttpPost]
 		public JsonResult ResetPassword(int securityUserId)
 		{
 			try
 			{
-				if (!IsUserLoggedIn() || !ModelState.IsValid)
-					RedirectToAction("Login", "Security");
+				var user = _security.GetUserById(securityUserId);
 
-				int securityGroupModuleId = _security.ResetPassword(securityUserId);
+				if (!HasAccessToModule(9) || !HasAccessToModule(31) || user.SecurityUserId == 0 || !CanManageUser(user.SecurityGroupId, user.StateId))
+					return Json(new { success = false, message = "No tiene permiso para restablecer la clave de este usuario." });
 
-				TempData["SuccessMessage"] = "Clave restablecida correctamente a: 1";
+				// Random and shown only once, to whoever resets it. Without characters that are easy to confuse (0/O, 1/l/I)
+				var temporaryPassword = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", 12);
 
-				return Json("OK");
+				_security.ResetPassword(securityUserId, _security.Encrypt(temporaryPassword)!);
+
+				return Json(new { success = true, temporaryPassword });
 			}
-			catch (Exception ex)
+			catch (Exception)
 			{
-				return Json(ex.Message);
+				return Json(new { success = false, message = "No se pudo restablecer la clave. Intente nuevamente." });
 			}
 		}
 
@@ -758,7 +805,7 @@ namespace SuperTransp.Controllers
 
 				// Validación de sesión
 				var groupId = HttpContext.Session.GetInt32("SecurityGroupId");
-				if (!groupId.HasValue)
+				if (!groupId.HasValue || !HasAccessToModule(4) || !HasAccessToModule(18)) // Same rule as the Logbook page
 					return Json(new { draw, data = new object[0], recordsTotal = 0, recordsFiltered = 0 });
 
 				var result = await _security.GetLogbookServerSideAsync(

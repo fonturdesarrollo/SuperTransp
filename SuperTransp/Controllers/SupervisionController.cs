@@ -785,6 +785,8 @@ namespace SuperTransp.Controllers
 		[RequestFormLimits(MultipartBodyLengthLimit = 20_000_000)]
 		public async Task<IActionResult> SaveFiles(IFormFile file, string stateName, string driverIdentityDocument, string partnerNumber, string publicTransportGroupRif, string driverId, int driverPublicTransportGroupId)
 		{
+			if (CheckSessionAndPermission(3) != null) return Unauthorized();
+
 			if (file?.Length > 0 &&
 				!string.IsNullOrEmpty(stateName) &&
 				!string.IsNullOrEmpty(driverIdentityDocument) &&
@@ -838,6 +840,8 @@ namespace SuperTransp.Controllers
 		[HttpPost]
 		public async Task<IActionResult> SaveSummaryFiles(IFormFile file, string stateName, string driverIdentityDocument, string partnerNumber, string publicTransportGroupRif)
 		{
+			if (CheckSessionAndPermission(3) != null) return Unauthorized();
+
 			if (file?.Length > 0 &&
 				!string.IsNullOrEmpty(stateName) &&
 				!string.IsNullOrEmpty(driverIdentityDocument) &&
@@ -891,7 +895,7 @@ namespace SuperTransp.Controllers
 
 		public async Task<JsonResult> DeleteAllSupervisionPictures(string stateName, string publicTransportGroupRif, int partnerNumber, int publicTransportGroupId, int driverId, int driverPublicTransportGroupId)
 		{
-			if (!string.IsNullOrEmpty(HttpContext.Session.GetString("SecurityUserId")))
+			if (CheckSessionAndPermission(3) == null)
 			{
 				var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
 				var newFolderName = $"{stateName.ToUpper().Trim()}";
@@ -1458,7 +1462,7 @@ namespace SuperTransp.Controllers
 		}
 
 		[HttpPost]
-		public IActionResult EditSummary(IFormCollection form, SupervisionSummaryViewModel model, string actionType)
+		public async Task<IActionResult> EditSummary(IFormCollection form, SupervisionSummaryViewModel model, string actionType)
 		{
 			var result = CheckSessionAndPermission(3);
 			if (result != null) return result;
@@ -1470,7 +1474,7 @@ namespace SuperTransp.Controllers
 			{
 				if (actionType == "delete")
 				{
-					return RedirectToAction("DeleteSummary", new { supervisionSummaryId = model.SupervisionSummaryId });
+					return await DeleteSummary(model.SupervisionSummaryId);
 				}
 
 				List<SupervisionSummaryPictures> pictures = new List<SupervisionSummaryPictures>();
@@ -1501,10 +1505,20 @@ namespace SuperTransp.Controllers
 			return RedirectToAction("Login", "Security");
 		}
 
-		[HttpGet]
-		public async Task<IActionResult> DeleteSummary(int supervisionSummaryId)
+		// Not an action: only reachable from the EditSummary form (POST with antiforgery token)
+		private async Task<IActionResult> DeleteSummary(int supervisionSummaryId)
 		{
+			if (CheckSessionAndPermission(29) != null) return RedirectToAction("SummaryList");
+
 			var summaryData = _supervision.GetSupervisionSummaryById(supervisionSummaryId);
+
+			// Same rule as opening the summary: these groups only manage the organizations they supervise
+			if (summaryData != null && HttpContext.Session.GetInt32("SecurityGroupId") > 2 &&
+				!_supervision.IsUserSupervisingPublicTransportGroup(HttpContext.Session.GetInt32("SecurityUserId") ?? 0, summaryData.PublicTransportGroupId))
+			{
+				return RedirectToAction("SummaryList");
+			}
+
 			var summaryFolderName = string.Empty;
 			string ftpFilesFolderPath = string.Empty;
 

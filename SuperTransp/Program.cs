@@ -42,6 +42,7 @@ builder.Services.AddControllers();
 builder.Services.AddControllersWithViews(options =>
 {
 	options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+	options.Filters.Add(new RequireSessionFilter());
 });
 builder.Services.AddRazorPages();
 builder.Services.AddHttpContextAccessor();

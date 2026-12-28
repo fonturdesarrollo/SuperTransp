@@ -923,16 +923,20 @@ namespace SuperTransp.Controllers
 			}
 		}
 		[HttpGet]
-		public JsonResult GetGasStationsByStateId(int stateId)
+		public IActionResult GetGasStationsByStateId(int stateId)
 		{
+			if (!CanViewReport(23)) return Unauthorized();
+
 			var data = _commonData.GetGasStationsByStateId(stateId);
 			return Json(data.Select(m => new { m.MunicipalityId, m.MunicipalityName, m.GasStationId, m.GasStationName, m.GasStationAddress, m.TotalByMunicipality, m.TotalByPTG, m.TotalByGasStation })
 			               .OrderBy(m => m.MunicipalityName).ThenBy(m => m.GasStationName));
 		}
 
 		[HttpGet]
-		public JsonResult GetPTGsByGasStationId(int gasStationId)
+		public IActionResult GetPTGsByGasStationId(int gasStationId)
 		{
+			if (!CanViewReport(23)) return Unauthorized();
+
 			var data = _commonData.GetPTGsByGasStationId(gasStationId);
 			return Json(data.Select(p => new
 			{
@@ -948,8 +952,10 @@ namespace SuperTransp.Controllers
 		}
 
 		[HttpGet]
-		public JsonResult GetDriversByPTGId(int publicTransportGroupId)
+		public IActionResult GetDriversByPTGId(int publicTransportGroupId)
 		{
+			if (!CanViewReport(23)) return Unauthorized();
+
 			var data = _driver.GetByPublicTransportGroupId(publicTransportGroupId);
 			return Json(data.Select(d => new
 			{
@@ -1129,6 +1135,8 @@ namespace SuperTransp.Controllers
 
 		public async Task<IActionResult> ExportCurrentAdvance()
 		{
+			if (!CanViewReport(22)) return RedirectToAction("Login", "Security");
+
 			var data = await GetDataForCurrentAdvanceExport();
 
 			using (var workbook = new XLWorkbook())
@@ -1390,6 +1398,12 @@ namespace SuperTransp.Controllers
 			{
 				return Json(new { error = ex.Message });
 			}
+		}
+
+		// Same rule as the report pages: the reports module (4) plus the module of the report itself
+		private bool CanViewReport(int reportModuleId)
+		{
+			return CheckSessionAndPermission(4) == null && CheckSessionAndPermission(reportModuleId) == null;
 		}
 
 		private IActionResult? CheckSessionAndPermission(int requiredModuleId)
