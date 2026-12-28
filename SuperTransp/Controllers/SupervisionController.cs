@@ -791,45 +791,7 @@ namespace SuperTransp.Controllers
 				!string.IsNullOrEmpty(partnerNumber) &&
 				!string.IsNullOrEmpty(publicTransportGroupRif))
 			{
-				var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
-				var newFolderName = $"{stateName.ToUpper().Trim()}";
-				var ftpFolderPath = Path.Combine(ftpBaseUrl, newFolderName).Replace("\\", "/");
-				var subFolderName = $"{publicTransportGroupRif}-{driverPublicTransportGroupId}-supervision_temp";
-				var ftpSubFolderPath = Path.Combine(ftpFolderPath, subFolderName).Replace("\\", "/");
-				var ftpFileName = Guid.NewGuid().ToString();
-
-				Regex regex = new Regex(@"\.[^\.]+$");
-				Match match = regex.Match(file.FileName);
-
-				if (match.Success)
-				{
-					ftpFileName = $"{ftpFileName}{match.Value}";
-				}
-
-				try
-				{
-					// Crear la carpeta principal si no existe
-					if (!await _ftpService.FolderExistsAsync(ftpFolderPath))
-						await _ftpService.CreateFolderAsync(ftpFolderPath);
-
-					// Crear la subcarpeta si no existe
-					if (!await _ftpService.FolderExistsAsync(ftpSubFolderPath))
-						await _ftpService.CreateFolderAsync(ftpSubFolderPath);
-
-					// Subir el archivo
-					using (var memoryStream = new MemoryStream())
-					{
-						await file.CopyToAsync(memoryStream);
-						memoryStream.Position = 0;
-						await _ftpService.UploadFileAsync(memoryStream, ftpSubFolderPath, ftpFileName);
-					}
-
-					return Ok(new { message = $"Archivo cargado exitosamente en {ftpSubFolderPath}/{ftpFileName}" });
-				}
-				catch (Exception ex)
-				{
-					return BadRequest($"Error al procesar el archivo o la carpeta: {ex.Message}");
-				}
+				return await SaveTemporaryFileAsync(file, stateName, publicTransportGroupRif, $"{publicTransportGroupRif}-{driverPublicTransportGroupId}-supervision_temp", allowPdf: false);
 			}
 
 			return BadRequest("No se pudo subir el archivo.");
@@ -844,55 +806,60 @@ namespace SuperTransp.Controllers
 				!string.IsNullOrEmpty(partnerNumber) &&
 				!string.IsNullOrEmpty(publicTransportGroupRif))
 			{
-
-			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
-			var newFolderName = $"{stateName.ToUpper().Trim()}";
-			var ftpFolderPath = Path.Combine(ftpBaseUrl, newFolderName).Replace("\\", "/");
-			var subFolderName = $"{publicTransportGroupRif}-resumen_supervision_temp";
-			var ftpSubFolderPath = Path.Combine(ftpFolderPath, subFolderName).Replace("\\", "/");
-			var ftpFileName = Guid.NewGuid().ToString();
-
-			Regex regex = new Regex(@"\.[^\.]+$");
-			Match match = regex.Match(file.FileName);
-
-			if (match.Success)
-			{
-				ftpFileName = $"{ftpFileName}{match.Value}";
+				return await SaveTemporaryFileAsync(file, stateName, publicTransportGroupRif, $"{publicTransportGroupRif}-resumen_supervision_temp", allowPdf: true);
 			}
+
+			return BadRequest("No se pudo subir el archivo.");
+		}
+
+		// Common to SaveFiles and SaveSummaryFiles: the file waits in a temporary folder until the form is saved
+		private async Task<IActionResult> SaveTemporaryFileAsync(IFormFile file, string stateName, string publicTransportGroupRif, string temporaryFolderName, bool allowPdf)
+		{
+			if (!UploadedFile.IsSafeFolderName(stateName) || !UploadedFile.IsSafeFolderName(publicTransportGroupRif))
+				return BadRequest("Los datos de la organización no son válidos.");
+
+			using var memoryStream = new MemoryStream();
+			await file.CopyToAsync(memoryStream);
+			memoryStream.Position = 0;
+
+			var extension = await UploadedFile.GetSafeExtensionAsync(memoryStream, allowPdf);
+
+			if (extension == null)
+			{
+				return BadRequest(allowPdf
+					? "El archivo no es una imagen (JPG, PNG, GIF o WEBP) ni un PDF válido."
+					: "El archivo no es una imagen válida (JPG, PNG, GIF o WEBP).");
+			}
+
+			var ftpFolderPath = Path.Combine(_configuration["FtpSettings:BaseUrl"]!, stateName.ToUpper().Trim()).Replace("\\", "/");
+			var ftpSubFolderPath = $"{ftpFolderPath}/{temporaryFolderName}";
 
 			try
 			{
-				// Crear la carpeta principal si no existe
 				if (!await _ftpService.FolderExistsAsync(ftpFolderPath))
 					await _ftpService.CreateFolderAsync(ftpFolderPath);
 
-				// Crear la subcarpeta si no existe
 				if (!await _ftpService.FolderExistsAsync(ftpSubFolderPath))
 					await _ftpService.CreateFolderAsync(ftpSubFolderPath);
 
-				// Subir el archivo
-				using (var memoryStream = new MemoryStream())
-				{
-					await file.CopyToAsync(memoryStream);
-					memoryStream.Position = 0;
-					await _ftpService.UploadFileAsync(memoryStream, ftpSubFolderPath, ftpFileName);
-				}
+				await _ftpService.UploadFileAsync(memoryStream, ftpSubFolderPath, $"{Guid.NewGuid()}{extension}");
 
-				return Ok(new { message = $"Archivo cargado exitosamente en {ftpSubFolderPath}/{ftpFileName}" });
+				return Ok(new { message = "Archivo cargado exitosamente" });
 			}
 			catch (Exception ex)
 			{
-				return BadRequest($"Error al procesar el archivo o la carpeta: {ex.Message}");
+				Console.WriteLine($"Error al guardar el archivo: {ex.Message}");
+				return BadRequest("No se pudo guardar el archivo. Intente nuevamente.");
 			}
-		}
-
-			return BadRequest("No se pudo subir el archivo.");
 		}
 
 		public async Task<JsonResult> DeleteAllSupervisionPictures(string stateName, string publicTransportGroupRif, int partnerNumber, int publicTransportGroupId, int driverId, int driverPublicTransportGroupId)
 		{
 			if (!string.IsNullOrEmpty(HttpContext.Session.GetString("SecurityUserId")))
 			{
+				if (!UploadedFile.IsSafeFolderName(stateName) || !UploadedFile.IsSafeFolderName(publicTransportGroupRif))
+					return Json("ERROR");
+
 				var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
 				var newFolderName = $"{stateName.ToUpper().Trim()}";
 				var ftpFolderPath = Path.Combine(ftpBaseUrl, newFolderName).Replace("\\", "/");
