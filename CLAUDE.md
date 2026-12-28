@@ -2,7 +2,7 @@
 
 Aplicación web de FONTUR para la supervisión de unidades de transporte público en Venezuela: organizaciones (PTG), asociados, vehículos, supervisiones, trámites y pagos, reportes y mapas.
 
-ASP.NET Core MVC sobre **.NET 8**, SQL Server, Razor + jQuery, publicada en IIS.
+ASP.NET Core MVC sobre **.NET 10**, SQL Server, Razor + jQuery, publicada en IIS.
 
 ## Estructura
 - `SuperTransp/Controllers/`: MVC. Heredan de `BaseController`, que pone `ViewBag.EmployeeName` desde la sesión. `ApiController` es la API con JWT.
