@@ -111,7 +111,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				TempData["SuccessMessage"] = $"Error al agregar el trámite: {ex.Message}";
+				TempData["SuccessMessage"] = $"Error al agregar el trámite. {this.ErrorText(ex)}";
 			}
 
 			return RedirectToAction("Add");
@@ -171,7 +171,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				TempData["SuccessMessage"] = $"Error al actualizar el trámite: {ex.Message}";
+				TempData["SuccessMessage"] = $"Error al actualizar el trámite. {this.ErrorText(ex)}";
 			}
 
 			return RedirectToAction("Edit", new { procedureId = model.ProcedureId });
@@ -598,7 +598,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return Json(new { success = false, message = ex.Message });
+				return Json(new { success = false, message = this.ErrorText(ex) });
 			}
 		}
 
@@ -637,7 +637,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return Json(new { success = false, message = ex.Message });
+				return Json(new { success = false, message = this.ErrorText(ex) });
 			}
 		}
 

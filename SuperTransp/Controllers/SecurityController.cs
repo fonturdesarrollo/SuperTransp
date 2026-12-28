@@ -119,7 +119,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -211,7 +211,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -244,7 +244,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -318,7 +318,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -348,7 +348,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -401,7 +401,7 @@ namespace SuperTransp.Controllers
 
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -429,7 +429,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -467,7 +467,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -489,7 +489,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -515,7 +515,7 @@ namespace SuperTransp.Controllers
 
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -543,7 +543,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -581,7 +581,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -603,7 +603,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -660,7 +660,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -682,7 +682,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -704,7 +704,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -750,7 +750,7 @@ namespace SuperTransp.Controllers
             }
             catch (Exception ex)
             {
-                return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+                return this.ErrorPage(ex);
             }
         }
 
@@ -848,8 +848,7 @@ namespace SuperTransp.Controllers
 				return Json(new
 				{
 					error = "Error del servidor",
-					message = ex.Message,
-					details = ex.StackTrace?.Substring(0, 200)
+					message = this.ErrorText(ex)
 				});
 			}
 		}

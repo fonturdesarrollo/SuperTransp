@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using SuperTransp.Middleware;
+using SuperTransp.Core;
 using SuperTransp.Models;
 using System.Diagnostics;
 using static SuperTransp.Core.Interfaces;
@@ -55,7 +56,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -91,9 +92,9 @@ namespace SuperTransp.Controllers
 
 		[AllowAnonymous]
 		[ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
-		public IActionResult Error(string errorMessage)
+		public IActionResult Error()
 		{
-			ViewBag.ErrorMessage = errorMessage;
+			ViewBag.ErrorMessage = TempData[ErrorResponses.MessageKey];
 			return View();
 		}
 	}

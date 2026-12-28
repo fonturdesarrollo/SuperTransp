@@ -64,7 +64,7 @@ namespace SuperTransp.Middleware
 		}
 
 		// Browsers ask for text/html when they open a page or submit a form; AJAX calls do not
-		private static bool IsPageRequest(HttpRequest request)
+		public static bool IsPageRequest(HttpRequest request)
 		{
 			return request.Headers.XRequestedWith != "XMLHttpRequest"
 				&& request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);

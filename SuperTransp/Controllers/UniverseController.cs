@@ -57,7 +57,7 @@ namespace SuperTransp.Controllers
 					}
 					catch (Exception ex)
 					{
-						return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+						return this.ErrorPage(ex);
 					}
 				}
 			}
