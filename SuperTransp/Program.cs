@@ -46,13 +46,7 @@ builder.Services.AddControllersWithViews(options =>
 });
 builder.Services.AddRazorPages();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddDistributedMemoryCache();
-builder.Services.AddSession(options =>
-{
-	options.IdleTimeout = TimeSpan.FromDays(20);
-	options.Cookie.HttpOnly = true;
-	options.Cookie.IsEssential = true;
-});
+var sessionWarning = builder.AddPersistentSessions();
 
 builder.Services.Configure<FormOptions>(options =>
 {
@@ -164,4 +158,6 @@ app.MapControllerRoute(
 app.MapControllers();
 
 app.MapRazorPages();
+if (sessionWarning != null) app.Logger.LogWarning("{SessionWarning}", sessionWarning);
+
 app.Run();
