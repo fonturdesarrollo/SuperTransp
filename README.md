@@ -39,7 +39,7 @@ Sigue estos pasos para configurar y ejecutar la aplicación en tu entorno local:
 
 Asegúrate de tener instalados los siguientes componentes:
 
-* **.NET SDK:** 8.0
+* **.NET SDK:** 10.0
 * **Visual Studio** (recomendado para desarrollo con .NET) o **Visual Studio Code**
 * **SQL Server:** Una instancia de SQL Server (LocalDB, Express, Developer, etc.)
 * **SSMS (SQL Server Management Studio)** o alguna herramienta para gestionar la base de datos.
