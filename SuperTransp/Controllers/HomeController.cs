@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using SuperTransp.Middleware;
@@ -64,6 +65,7 @@ namespace SuperTransp.Controllers
 		}
 
 		// MaintenanceMiddleware sends every page here while maintenance mode is on
+		[AllowAnonymous]
 		[AcceptVerbs("GET", "HEAD")]
 		public IActionResult Maintenance()
 		{
@@ -87,6 +89,7 @@ namespace SuperTransp.Controllers
 		//	return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
 		//}
 
+		[AllowAnonymous]
 		[ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 		public IActionResult Error(string errorMessage)
 		{

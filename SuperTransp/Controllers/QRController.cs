@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using SuperTransp.Core;
 using System.Text;
@@ -6,6 +7,8 @@ using static SuperTransp.Core.Interfaces;
 
 namespace SuperTransp.Controllers
 {
+	// Public: these are the pages opened by the printed QR codes
+	[AllowAnonymous]
 	public class QRController : Controller
 	{
 		private IPublicTransportGroup _publicTransportGroup;

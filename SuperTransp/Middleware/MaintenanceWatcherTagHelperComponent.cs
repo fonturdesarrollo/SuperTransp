@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Razor.TagHelpers;
 
 namespace SuperTransp.Middleware
 {
-	// Adds wwwroot/js/maintenance.js at the end of the <body> of every view. Almost no view uses _Layout (each one is a
+	// Adds wwwroot/js/maintenance.js and session-expired.js at the end of the <body> of every view. Almost no view uses _Layout (each one is a
 	// complete HTML document), so this is the only place that covers all of them, including the ones added later.
 	public class MaintenanceWatcherTagHelperComponent : TagHelperComponent
 	{
@@ -45,6 +45,13 @@ namespace SuperTransp.Middleware
 			script.Attributes["data-return-to-referrer"] = returnToReferrer ? "true" : "false";
 
 			output.PostContent.AppendHtml(script);
+
+			var sessionScript = new TagBuilder("script");
+			sessionScript.Attributes["src"] = _fileVersionProvider.AddFileVersionToPath(
+				httpContext.Request.PathBase, url.Content("~/js/session-expired.js"));
+			sessionScript.Attributes["data-login-url"] = url.Content("~/Security/Login");
+
+			output.PostContent.AppendHtml(sessionScript);
 		}
 	}
 }

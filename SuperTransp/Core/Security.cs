@@ -971,39 +971,12 @@ namespace SuperTransp.Core
 			}
 		}
 
-		public int ResetPassword(int securityUserId)
+		// Security_ResetPassword is not used: it always sets the same password
+		public void ResetPassword(int securityUserId, string encryptedPassword)
 		{
-			int result = 0;
-			try
-			{
-				using (SqlConnection sqlConnection = GetConnection())
-				{
-					if (sqlConnection.State == ConnectionState.Closed)
-					{
-						sqlConnection.Open();
-					}
+			ChangePassword(new SecurityUserViewModel { SecurityUserId = securityUserId, NewPassword = encryptedPassword });
 
-					if (securityUserId != 0)
-					{
-						SqlCommand cmd = new("Security_ResetPassword", sqlConnection)
-						{
-							CommandType = System.Data.CommandType.StoredProcedure
-						};
-
-						cmd.Parameters.AddWithValue("@SecurityUserId", securityUserId);
-
-						result = Convert.ToInt32(cmd.ExecuteScalar());
-
-						AddLogbook(0, false, "Restablecio la clave a su version inicial");
-					}
-				}
-
-				return result;
-			}
-			catch (Exception ex)
-			{
-				throw new Exception("Error al restablecer el password", ex);
-			}
+			AddLogbook(0, false, $"Restablecio la clave del usuario con Id {securityUserId}");
 		}
 
 		public bool OldPasswordValid(int securityUserId, string oldPassword)

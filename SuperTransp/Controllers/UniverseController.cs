@@ -20,6 +20,9 @@ namespace SuperTransp.Controllers
 
 		public IActionResult Add()
 		{
+			var result = CheckSessionAndPermission(26);
+			if (result != null) return result;
+
 			var model = new UniverseViewModel
 			{
 				UniverseId = 0,

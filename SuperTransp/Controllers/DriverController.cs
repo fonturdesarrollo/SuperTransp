@@ -579,6 +579,8 @@ namespace SuperTransp.Controllers
 		[HttpPost]
 		public IActionResult GetDriverDataByIdDocument(int driverIdentityDocument)
 		{
+			if (CheckSessionAndPermission(2) != null) return Unauthorized();
+
 			if (driverIdentityDocument > 0)
 			{
 				var driver = _driver.GetByIdentityDocument(driverIdentityDocument);
