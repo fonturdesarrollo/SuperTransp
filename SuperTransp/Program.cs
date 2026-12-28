@@ -59,7 +59,9 @@ builder.Services.Configure<MaintenanceSettings>(
 // Adds the maintenance mode watcher script to every view
 builder.Services.AddTransient<ITagHelperComponent, MaintenanceWatcherTagHelperComponent>();
 
-builder.Services.AddSingleton<QrCodeSigner>();
+// Created here so that a wrong key stops the application at startup, not when somebody opens a page
+var qrCodeSigner = new QrCodeSigner(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(qrCodeSigner);
 
 // Place search (Photon) and route calculation (OSRM) for the organization route; both are free OpenStreetMap-based services
 builder.Services.AddMemoryCache();
@@ -172,5 +174,6 @@ app.MapControllers();
 
 app.MapRazorPages();
 if (sessionWarning != null) app.Logger.LogWarning("{SessionWarning}", sessionWarning);
+if (qrCodeSigner.Warning != null) app.Logger.LogWarning("{QrWarning}", qrCodeSigner.Warning);
 
 app.Run();
