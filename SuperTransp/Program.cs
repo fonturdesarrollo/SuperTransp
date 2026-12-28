@@ -127,11 +127,17 @@ if (TemporaryPasswordsCommand.IsRequested(args))
 	return;
 }
 
-// First of all (before Swagger, routing and session): while maintenance mode is on nothing else is available
+app.UseWebSecurity();
+
+// Before Swagger, routing and session: while maintenance mode is on nothing else is available
 app.UseMiddleware<MaintenanceMiddleware>();
 
-app.UseSwagger();
-app.UseSwaggerUI();
+// The documentation of the API is not public
+if (app.Environment.IsDevelopment())
+{
+	app.UseSwagger();
+	app.UseSwaggerUI();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

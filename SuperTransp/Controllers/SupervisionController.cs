@@ -126,7 +126,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -160,7 +160,7 @@ namespace SuperTransp.Controllers
 			catch (Exception ex)
 			{
 				Response.StatusCode = 500;
-				return Json(new { data = new List<object>(), error = ex.Message });
+				return Json(new { data = new List<object>(), error = this.ErrorText(ex) });
 			}
 		}
 
@@ -211,7 +211,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -244,7 +244,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -284,7 +284,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -365,7 +365,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -389,7 +389,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return Json(new { success = false, message = ex.Message });
+				return Json(new { success = false, message = this.ErrorText(ex) });
 			}
 		}
 
@@ -436,7 +436,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -534,7 +534,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -583,14 +583,14 @@ namespace SuperTransp.Controllers
 							// The NIV is mandatory when it applies; body serial and engine serial are optional and saved as N/D when empty
 							if (nivApplies && IsMissing(model.Niv))
 							{
-								return RedirectToAction("Error", "Home", new { errorMessage = "Debe colocar el NIV del vehículo." });
+								return this.ErrorPage("Debe colocar el NIV del vehículo.");
 							}
 
 							// Soft format check (the usual 17 character length is only warned about in the browser)
 							var nivFormatError = nivApplies && !IsMissing(model.Niv) ? GetNivFormatError(model.Niv) : null;
 							if (nivFormatError != null)
 							{
-								return RedirectToAction("Error", "Home", new { errorMessage = nivFormatError });
+								return this.ErrorPage(nivFormatError);
 							}
 
 							// Serials are optional (N/D when empty) but, when given, they must be letters and numbers only (max 20)
@@ -598,7 +598,7 @@ namespace SuperTransp.Controllers
 								?? (!IsMissing(model.EngineSerialNumber) ? GetSerialFormatError(model.EngineSerialNumber, "motor") : null);
 							if (serialFormatError != null)
 							{
-								return RedirectToAction("Error", "Home", new { errorMessage = serialFormatError });
+								return this.ErrorPage(serialFormatError);
 							}
 
 							model.BodySerialNumber = IsMissing(model.BodySerialNumber) ? "N/D" : model.BodySerialNumber!.Trim();
@@ -608,7 +608,7 @@ namespace SuperTransp.Controllers
 							var duplicatedIdentifier = FindDuplicatedVehicleIdentifier(model.DriverId, model.ModeId, model.Niv, model.BodySerialNumber, model.EngineSerialNumber);
 							if (duplicatedIdentifier != null)
 							{
-								return RedirectToAction("Error", "Home", new { errorMessage = duplicatedIdentifier });
+								return this.ErrorPage(duplicatedIdentifier);
 							}
 
 							model.Remarks = string.IsNullOrEmpty(model.Remarks) ? string.Empty : model.Remarks;
@@ -651,7 +651,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -751,7 +751,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -1109,7 +1109,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 
 			TempData["SuccessMessage"] = "No existe vuelta de supervisión abierta";
@@ -1281,7 +1281,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -1346,7 +1346,7 @@ namespace SuperTransp.Controllers
 
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -1383,7 +1383,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -1558,7 +1558,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -1684,7 +1684,7 @@ namespace SuperTransp.Controllers
 
 				if(currentRound == null)
 				{
-					return RedirectToAction("Error", "Home", new { errorMessage = "No existe vuelta de supervisión abierta" });
+					return this.ErrorPage("No existe vuelta de supervisión abierta");
 				}
 
 				if (securityGroupId != 1 && !_security.GroupHasAccessToModule((int)securityGroupId, 4))
@@ -1706,7 +1706,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message });
+				return this.ErrorPage(ex);
 			}
 		}
 

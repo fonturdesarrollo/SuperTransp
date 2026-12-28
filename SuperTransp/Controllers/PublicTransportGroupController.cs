@@ -137,7 +137,7 @@ namespace SuperTransp.Controllers
 
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -197,7 +197,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -317,7 +317,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -336,7 +336,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return RedirectToAction("Error", "Home", new { errorMessage = ex.Message.ToString() });
+				return this.ErrorPage(ex);
 			}
 		}
 
@@ -375,7 +375,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return BadRequest(new { error = ex.Message });
+				return BadRequest(new { error = this.ErrorText(ex) });
 			}
 		}
 
@@ -776,7 +776,7 @@ namespace SuperTransp.Controllers
 			catch (Exception ex)
 			{
 				Console.WriteLine($"Error al generar el código QR: {ex.Message}");
-				return StatusCode(500, new { success = false, message = $"Error interno al generar el código QR: {ex.Message}" });
+				return StatusCode(500, new { success = false, message = $"Error interno al generar el código QR. {this.ErrorText(ex)}" });
 			}
 		}
 
@@ -812,7 +812,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return Json(new { success = false, message = ex.Message });
+				return Json(new { success = false, message = this.ErrorText(ex) });
 			}
 		}
 
@@ -859,7 +859,7 @@ namespace SuperTransp.Controllers
 			}
 			catch (Exception ex)
 			{
-				return Json(new { success = false, message = ex.Message });
+				return Json(new { success = false, message = this.ErrorText(ex) });
 			}
 		}
 
