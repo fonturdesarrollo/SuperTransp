@@ -111,7 +111,11 @@ builder.Services.AddTransient<IExchangeRate, ExchangeRate>();
 builder.Services.AddSingleton<BcvScraperService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BcvScraperService>());
 builder.Services.AddScoped<ClientInfoService>();
-builder.Services.AddScoped<IFtpService, FtpService>();
+// FtpSettings:BaseUrl decides where the pictures are stored: a folder of the server or an ftp:// address
+if (LocalFileStorageService.IsLocalFolder(builder.Configuration["FtpSettings:BaseUrl"]))
+	builder.Services.AddScoped<IFtpService, LocalFileStorageService>();
+else
+	builder.Services.AddScoped<IFtpService, FtpService>();
 builder.Services.AddScoped<IUniverse, Universe>();
 builder.Services.AddScoped<IExcelExporter, ExcelExporter>();
 builder.Services.AddScoped<IApiCore, ApiCore>();
