@@ -2,24 +2,26 @@ using static SuperTransp.Core.Interfaces;
 
 namespace SuperTransp.Core
 {
-	// Stores the pictures in a folder of the server instead of an FTP. Used when FtpSettings:BaseUrl is a folder
-	// (e.g. "D:/AppData/SuperTransp/Images") and not an ftp:// address. Paths start with that folder, as with the FTP.
-	public class LocalFileStorageService : IFtpService
+	// Stores the pictures in a folder of the server: FtpSettings:BaseUrl, always a full path
+	// (e.g. "D:/imagenes-supervision/"). The paths received start with that folder.
+	public class LocalFileStorageService : IFileStorageService
 	{
 		private readonly string _root;
 
 		public LocalFileStorageService(IConfiguration configuration)
 		{
+			_root = GetRootFolder(configuration);
+		}
+
+		public static string GetRootFolder(IConfiguration configuration)
+		{
 			var baseFolder = configuration["FtpSettings:BaseUrl"];
 
 			if (string.IsNullOrWhiteSpace(baseFolder) || !Path.IsPathFullyQualified(baseFolder))
-				throw new InvalidOperationException("FtpSettings:BaseUrl must be an ftp:// address or the full path of a folder");
+				throw new InvalidOperationException("FtpSettings:BaseUrl debe ser la ruta completa de la carpeta de fotos en este servidor (ej. D:/imagenes-supervision/). Ya no se admite una dirección ftp://. Revisa appsettings.json.");
 
-			_root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseFolder));
+			return Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseFolder));
 		}
-
-		public static bool IsLocalFolder(string? baseUrl) =>
-			!string.IsNullOrWhiteSpace(baseUrl) && !baseUrl.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase);
 
 		public Task DeleteFilesInFolderAsync(string folderPath)
 		{
@@ -74,7 +76,11 @@ namespace SuperTransp.Core
 
 		public Task DeleteFileAsync(string filePath)
 		{
-			File.Delete(Resolve(filePath));
+			var file = Resolve(filePath);
+
+			// File.Delete ignores a missing file but not a missing folder
+			if (File.Exists(file)) File.Delete(file);
+
 			return Task.CompletedTask;
 		}
 

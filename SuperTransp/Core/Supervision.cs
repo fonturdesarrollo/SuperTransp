@@ -1080,6 +1080,48 @@ namespace SuperTransp.Core
 			}
 		}
 
+		public SupervisionPictures? GetPictureById(int supervisionPictureId)
+		{
+			using SqlConnection sqlConnection = GetConnection();
+
+			if (sqlConnection.State == ConnectionState.Closed)
+			{
+				sqlConnection.Open();
+			}
+
+			using SqlCommand cmd = new("SELECT * FROM SupervisionPicture WHERE SupervisionPictureId = @SupervisionPictureId", sqlConnection);
+			cmd.Parameters.AddWithValue("@SupervisionPictureId", supervisionPictureId);
+
+			using SqlDataReader dr = cmd.ExecuteReader();
+
+			if (!dr.Read()) return null;
+
+			return new SupervisionPictures
+			{
+				SupervisionPictureId = (int)dr["SupervisionPictureId"],
+				PublicTransportGroupId = (int)dr["PublicTransportGroupId"],
+				PartnerNumber = (int)dr["PartnerNumber"],
+				DriverId = (int)dr["DriverId"],
+				VehicleImageUrl = dr["VehicleImageUrl"] as string ?? string.Empty,
+				SupervisionPictureDateAdded = (DateTime)dr["SupervisionPictureDateAdded"],
+			};
+		}
+
+		public bool DeletePictureById(int supervisionPictureId)
+		{
+			using SqlConnection sqlConnection = GetConnection();
+
+			if (sqlConnection.State == ConnectionState.Closed)
+			{
+				sqlConnection.Open();
+			}
+
+			using SqlCommand cmd = new("DELETE FROM SupervisionPicture WHERE SupervisionPictureId = @SupervisionPictureId", sqlConnection);
+			cmd.Parameters.AddWithValue("@SupervisionPictureId", supervisionPictureId);
+
+			return cmd.ExecuteNonQuery() > 0;
+		}
+
 		public List<SupervisionPictures> GetPicturesByPTGIdAndDriverPublicTransportGroupId(int publicTransportGroupId, int driverPublicTransportGroupId)
 		{
 			try

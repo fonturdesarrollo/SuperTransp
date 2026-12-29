@@ -344,6 +344,8 @@
 		window.supervisionEditData = {
 			saveFilesUrl: '@Url.Action("SaveFiles", "Supervision")',
 			deleteAllPicturesUrl: '@Url.Action("DeleteAllSupervisionPictures", "Supervision")',
+			deletePictureUrl: '@Url.Action("DeleteSupervisionPicture", "Supervision")',
+			canDeletePictures: @((ViewBag.CanDeletePictures == true).ToString().ToLower()),
 			checkExistingPlateUrl: '@Url.Action("CheckExistingPlate", "Supervision")',
 			checkVehicleIdentifiersUrl: '@Url.Action("CheckExistingVehicleIdentifiers", "Supervision")',
 			getMakesUrl: '@Url.Action("GetMakes", "Supervision")',

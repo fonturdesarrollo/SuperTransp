@@ -162,6 +162,8 @@ namespace SuperTransp.Core
 			public int IsSupervisionSummaryDoneByRIF(string publicTransportGroupRif);
 			public bool IsUserSupervisingPublicTransportGroup(int securityUserId, int publicTransportGroupId);
 			public bool DeletePicturesByPTGIdAndPartnerNumber(int publicTransportGroupId, int partnerNumber);
+			public SupervisionPictures? GetPictureById(int supervisionPictureId);
+			public bool DeletePictureById(int supervisionPictureId);
 			public List<SupervisionPictures> GetPicturesByPTGIdAndDriverPublicTransportGroupId(int publicTransportGroupId, int driverPublicTransportGroupId);
 			public bool DeleteSupervisionSummaryById(int supervisionSummaryId);
 		}
@@ -206,7 +208,7 @@ namespace SuperTransp.Core
 			public List<PublicTransportGroupViewModel> GetAllSupervisedDriversStatisticsInEstate();
 			public List<PublicTransportGroupViewModel> GetAllSupervisedDriversStatisticsInEstateByStateId(int stateId);
 		}
-		public interface IFtpService
+		public interface IFileStorageService
 		{
 			Task DeleteFilesInFolderAsync(string folderPath);
 			Task UploadFileAsync(Stream fileStream, string folderPath, string fileName);

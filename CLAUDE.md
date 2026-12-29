@@ -25,6 +25,12 @@ El proyecto se desarrolla en los dos sistemas, y cambiar de uno a otro debe ser 
 - En Windows, SQL Server es local (SQLEXPRESS, autenticación de Windows).
 - **`SuperTransp/appsettings.json` NO está en git** (lo ignora `.gitignore`). Cada máquina tiene el suyo, con su cadena de conexión y sus claves. Si agregas una clave de configuración, avisa que hay que copiarla a mano a la otra máquina y a producción. Nunca lo agregues al repo.
 
+## Fotos de supervisión
+- Se guardan en una carpeta del servidor con `LocalFileStorageService` (`IFileStorageService`). Ya no se usa FTP; la sección `FtpSettings` conserva su nombre para no cambiar la configuración.
+- `FtpSettings:BaseUrl`: ruta completa de la carpeta (ej. `D:/imagenes-supervision/`). Si no es una ruta, la aplicación no arranca. En IIS, la identidad del Application Pool necesita permiso Modificar sobre ella.
+- `FtpSettings:BaseImagesUrl`: dirección con la que se ven. En producción las sirve IIS (directorio virtual `imagenes-supervision`); en desarrollo, la propia aplicación: `http://localhost:5073/imagenes-supervision/`.
+- Estructura: `<ESTADO>/<RIF>-<DriverPublicTransportGroupId>-supervision` (`_temp` hasta que se guarda el formulario) y `<ESTADO>/RESUMEN_DE_SUPERVISION/VUELTA_MM-yyyy/<RIF>-resumen_supervision`.
+
 ## Base de datos (reglas importantes)
 - Acceso con ADO.NET puro (`SqlConnection`/`SqlCommand`/`SqlDataReader`), con la cadena `connectionString`. No hay EF.
 - Convenciones: tablas sin prefijo (`Bank`, `ProcedureStatus`); vistas de consulta y SPs de escritura con prefijo `SuperTransp_` (`SuperTransp_ProcedureByDriverDetail`, `SuperTransp_...AddOrEdit`).

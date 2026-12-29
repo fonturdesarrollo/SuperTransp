@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using QRCoder;
 using SuperTransp.Core;
 using SuperTransp.Models;
-using System.Net;
 using System.Reflection;
 using System.Xml.Linq;
 using static SuperTransp.Core.Interfaces;
@@ -22,12 +21,12 @@ namespace SuperTransp.Controllers
 		private readonly ISupervision _supervision;
 		private readonly IConfiguration _configuration;
 		private readonly ICommonData _commonData;
-		private readonly IFtpService _ftpService;
+		private readonly IFileStorageService _fileStorage;
 		private readonly IOptionsSnapshot<MaintenanceSettings> _settings;
 		private readonly QrCodeSigner _qrCodeSigner;
 
 		public DriverController(IDriver driver, IPublicTransportGroup publicTransportGroup, ISecurity security, IGeography geography, 
-			IConfiguration configuration, ICommonData commonData, IFtpService ftpService, IOptionsSnapshot<MaintenanceSettings> settings, ISupervision supervision, QrCodeSigner qrCodeSigner)
+			IConfiguration configuration, ICommonData commonData, IFileStorageService fileStorage, IOptionsSnapshot<MaintenanceSettings> settings, ISupervision supervision, QrCodeSigner qrCodeSigner)
 		{
 			_qrCodeSigner = qrCodeSigner;
 			_driver = driver;
@@ -36,7 +35,7 @@ namespace SuperTransp.Controllers
 			_geography = geography;
 			_configuration = configuration;
 			_commonData = commonData;
-			_ftpService = ftpService;
+			_fileStorage = fileStorage;
 			_settings = settings;
 			_supervision = supervision;
 		}
@@ -523,36 +522,36 @@ namespace SuperTransp.Controllers
 
 		private async Task<bool> DeleteDriverVehiclePictures(string? stateName, string? publicTransportGroupRif, int driverId)
 		{
-			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+			var baseFolder = _configuration["FtpSettings:BaseUrl"];
 			var newFolderName = $"{stateName.ToUpper().Trim()}";
-			var ftpFolderPath = $"{ftpBaseUrl}/{newFolderName}";
+			var stateFolderPath = $"{baseFolder}/{newFolderName}";
 			var subFolderName = $"{publicTransportGroupRif}-{driverId}-supervision";
-			var ftpSubFolderPath = $"{ftpFolderPath}/{subFolderName}";
+			var subFolderPath = $"{stateFolderPath}/{subFolderName}";
 
-			if (await _ftpService.FolderExistsAsync(ftpSubFolderPath))
+			if (await _fileStorage.FolderExistsAsync(subFolderPath))
 			{
 				try
 				{
-					var fileList = await _ftpService.ListFilesAsync(ftpSubFolderPath);
+					var fileList = await _fileStorage.ListFilesAsync(subFolderPath);
 					if (fileList.Count > 0)
 					{
-						var deleteTasks = fileList.Select(fileName => _ftpService.DeleteFileAsync($"{ftpSubFolderPath}/{fileName}"));
+						var deleteTasks = fileList.Select(fileName => _fileStorage.DeleteFileAsync($"{subFolderPath}/{fileName}"));
 						await Task.WhenAll(deleteTasks);
 					}
 
 					try
 					{
-						await _ftpService.DeleteFolderAsync(ftpSubFolderPath);
+						await _fileStorage.DeleteFolderAsync(subFolderPath);
 					}
-					catch (WebException ex)
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 					{
-						Console.WriteLine($"Error al eliminar la carpeta FTP: {((FtpWebResponse)ex.Response).StatusDescription}");
+						Console.WriteLine($"Error al eliminar la carpeta de fotos: {ex.Message}");
 					}
 
 				}
-				catch (WebException ex)
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 				{
-					Console.WriteLine($"Error FTP: {((FtpWebResponse)ex.Response).StatusDescription}");
+					Console.WriteLine($"Error al eliminar las fotos: {ex.Message}");
 				}
 
 				return true;

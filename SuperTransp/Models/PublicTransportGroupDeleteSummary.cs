@@ -23,7 +23,7 @@ namespace SuperTransp.Models
 		public int ProceduresByPublicTransportGroup { get; set; }
 		public int ProceduresByDriver { get; set; }
 
-		// Used to clean the picture folders on the FTP server after the delete
+		// Used to clean the picture folders after the delete
 		public List<int> DriverPublicTransportGroupIdsWithPictures { get; set; } = new();
 		public List<string> SupervisionSummaryPictureUrls { get; set; } = new();
 

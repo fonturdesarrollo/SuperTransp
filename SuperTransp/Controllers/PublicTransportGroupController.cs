@@ -11,7 +11,6 @@ using System;
 using System.Drawing;
 using System.Globalization;
 using System.Text.Json;
-using System.Net;
 using System.Reflection.Metadata;
 using System.Security;
 using System.Text.RegularExpressions;	
@@ -33,14 +32,14 @@ namespace SuperTransp.Controllers
 		private readonly IHttpClientFactory _httpClientFactory;
 		private readonly IMemoryCache _memoryCache;
 		private readonly IOptionsSnapshot<MaintenanceSettings> _settings;
-		private readonly IFtpService _ftpService;
+		private readonly IFileStorageService _fileStorage;
 
 		// Security module that allows deleting an organization with all its data
 		private const int DeletePublicTransportGroupModuleId = 41;
 
 		public PublicTransportGroupController(IPublicTransportGroup publicTransportGroup, ISecurity security, IGeography geography, IDesignation designation, 
 			IUnion union, IMode mode, IDriver driver, IConfiguration configuration, IOptionsSnapshot<MaintenanceSettings> settings, ICommonData commonData,
-			IHttpClientFactory httpClientFactory, IMemoryCache memoryCache, IFtpService ftpService)
+			IHttpClientFactory httpClientFactory, IMemoryCache memoryCache, IFileStorageService fileStorage)
 		{
 			_publicTransportGroup = publicTransportGroup;
 			_security = security;
@@ -54,7 +53,7 @@ namespace SuperTransp.Controllers
 			_commonData = commonData;
 			_httpClientFactory = httpClientFactory;
 			_memoryCache = memoryCache;
-			_ftpService = ftpService;
+			_fileStorage = fileStorage;
 		}
 
 		public IActionResult Index()
@@ -889,12 +888,12 @@ namespace SuperTransp.Controllers
 		// Best effort: the data is already deleted, so a failure here only leaves files behind. Returns false if any folder failed.
 		private async Task<bool> DeletePublicTransportGroupPictures(PublicTransportGroupDeleteSummary summary)
 		{
-			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+			var baseFolder = _configuration["FtpSettings:BaseUrl"];
 
-			if (string.IsNullOrEmpty(ftpBaseUrl) || string.IsNullOrEmpty(summary.StateName) || string.IsNullOrEmpty(summary.PublicTransportGroupRif))
+			if (string.IsNullOrEmpty(baseFolder) || string.IsNullOrEmpty(summary.StateName) || string.IsNullOrEmpty(summary.PublicTransportGroupRif))
 				return true;
 
-			var stateFolderPath = $"{ftpBaseUrl.TrimEnd('/')}/{summary.StateName.ToUpper().Trim()}";
+			var stateFolderPath = $"{baseFolder.TrimEnd('/')}/{summary.StateName.ToUpper().Trim()}";
 			var rif = summary.PublicTransportGroupRif.Trim();
 			var folders = new List<string>();
 
@@ -927,16 +926,12 @@ namespace SuperTransp.Controllers
 			{
 				try
 				{
-					await _ftpService.DeleteFilesInFolderAsync(folder);
+					await _fileStorage.DeleteFilesInFolderAsync(folder);
 				}
 				catch (Exception ex)
 				{
 					allDeleted = false;
-					Console.WriteLine($"Error al borrar la carpeta FTP {folder}: {ex.Message}");
-
-					// Server unreachable or login refused: the remaining folders would fail the same way
-					if (ex is not WebException { Response: FtpWebResponse })
-						break;
+					Console.WriteLine($"Error al borrar la carpeta {folder}: {ex.Message}");
 				}
 			}
 

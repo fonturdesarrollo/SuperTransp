@@ -99,9 +99,69 @@
 		return url.split('/').pop();
 	}
 
+	// Deletes a saved picture at once (file and record), without waiting for the form to be saved
+	function addDeleteButton(element, picture) {
+		const button = document.createElement('span');
+		button.textContent = '\u00D7';
+		button.title = 'Eliminar esta imagen';
+		button.setAttribute('role', 'button');
+		button.setAttribute('aria-label', 'Eliminar esta imagen');
+		button.tabIndex = 0;
+		button.style.cssText = 'position:absolute;top:-8px;right:-8px;width:24px;height:24px;line-height:22px;border-radius:50%;' +
+			'background:#dc3545;color:#fff;font-size:18px;font-weight:bold;text-align:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4);';
+
+		let deleting = false;
+
+		function deletePicture(event) {
+			event.preventDefault();
+			event.stopPropagation(); // The thumbnail opens the picture
+
+			if (deleting || !confirm("¿Está seguro de que desea eliminar esta imagen? Se eliminará de inmediato y no se podrá recuperar. " +
+				"Para actualizar la supervisión el vehículo debe tener " + requiredPictures + " imágenes.")) {
+				return;
+			}
+
+			deleting = true;
+
+			$.ajax({
+				url: data.deletePictureUrl,
+				type: "POST",
+				headers: {
+					'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val()
+				},
+				data: { supervisionPictureId: picture.supervisionPictureId },
+				success: function (response) {
+					if (!response.success) {
+						deleting = false;
+						alert(response.message);
+						return;
+					}
+
+					// isOkToSave counts these to know how many pictures are missing
+					data.pictures = data.pictures.filter(p => p !== picture);
+					element.remove();
+				},
+				error: function () {
+					deleting = false;
+					alert("Ocurrió un error al intentar eliminar la imagen.");
+				}
+			});
+		}
+
+		button.addEventListener('click', deletePicture);
+		button.addEventListener('keydown', event => {
+			if (event.key === 'Enter' || event.key === ' ') deletePicture(event);
+		});
+
+		element.appendChild(button);
+	}
+
 	if (container && Array.isArray(fileUrls)) {
-		fileUrls.forEach(url => {
+		fileUrls.forEach((url, index) => {
+			// Same order as fileUrls: both come from Model.Pictures
+			const picture = (data.pictures || [])[index];
 			const element = document.createElement('div');
+			element.style.position = 'relative';
 			element.style.display = 'inline-block';
 			element.style.margin = '5px';
 			element.style.cursor = 'pointer';
@@ -126,6 +186,10 @@
 			element.addEventListener('click', () => {
 				window.open(url, '_blank');
 			});
+
+			if (data.canDeletePictures && picture) {
+				addDeleteButton(element, picture);
+			}
 
 			container.appendChild(element);
 		});

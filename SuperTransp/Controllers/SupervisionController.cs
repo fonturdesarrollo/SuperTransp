@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using SuperTransp.Core;
 using SuperTransp.Models;
-using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -22,14 +21,14 @@ namespace SuperTransp.Controllers
 		private readonly ICommonData _commonData;
 		private readonly IConfiguration _configuration;
 		private readonly IGeography _geography;
-		private readonly IFtpService _ftpService;
+		private readonly IFileStorageService _fileStorage;
 		private readonly IDriver _driver;
 		private readonly IReport _report;
 		private readonly IExcelExporter _excelExporter;
 		private readonly IOptionsSnapshot<MaintenanceSettings> _settings;
 
 		public SupervisionController(ISupervision supervision, ISecurity security, IPublicTransportGroup publicTransportGroup, 
-			ICommonData commonData, IConfiguration configuration, IGeography geography, IFtpService ftpService, IDriver driver, IReport report, IExcelExporter excelExporter, IOptionsSnapshot<MaintenanceSettings> settings)
+			ICommonData commonData, IConfiguration configuration, IGeography geography, IFileStorageService fileStorage, IDriver driver, IReport report, IExcelExporter excelExporter, IOptionsSnapshot<MaintenanceSettings> settings)
 		{
 			_supervision = supervision;
 			_security = security;
@@ -37,7 +36,7 @@ namespace SuperTransp.Controllers
 			_commonData = commonData;
 			_configuration = configuration;
 			_geography = geography;
-			_ftpService = ftpService;
+			_fileStorage = fileStorage;
 			_driver = driver;
 			_settings = settings;
 			_report = report;
@@ -494,11 +493,11 @@ namespace SuperTransp.Controllers
 
 					PopulateViewBagForSupervision();
 
-					var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+					var baseFolder = _configuration["FtpSettings:BaseUrl"];
 					var tempFolderName = $"{publicTransportGroupRif}-{driverPublicTransportGroupId}-supervision_temp";
-					string ftpTempFolderPath = Path.Combine(ftpBaseUrl, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
+					string tempFolderPath = Path.Combine(baseFolder, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
 
-					await _ftpService.DeleteFilesInFolderAsync(ftpTempFolderPath);
+					await _fileStorage.DeleteFilesInFolderAsync(tempFolderPath);
 
 					if (securityGroupId != 1)
 					{
@@ -563,11 +562,11 @@ namespace SuperTransp.Controllers
 
 							supervisionId = _supervision.AddSimple(model);
 
-							var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+							var baseFolder = _configuration["FtpSettings:BaseUrl"];
 							var folderName = $"{model.PublicTransportGroupRif}-{model.DriverPublicTransportGroupId}-supervision";
-							string ftpFolderPath = Path.Combine(ftpBaseUrl, model.StateName.ToUpper().Trim(), folderName).Replace("\\", "/");
+							string picturesFolderPath = Path.Combine(baseFolder, model.StateName.ToUpper().Trim(), folderName).Replace("\\", "/");
 
-							await _ftpService.DeleteFilesInFolderAsync(ftpFolderPath);
+							await _fileStorage.DeleteFilesInFolderAsync(picturesFolderPath);
 						}
 						else
 						{
@@ -710,11 +709,11 @@ namespace SuperTransp.Controllers
 						ViewBag.Makes = new SelectList(_commonData.GetMakesByYear((int)model.Year).ToList(), "Make", "Make");
 						ViewBag.VehicleModel = new SelectList(_commonData.GetModelsByYearAndMake((int)model.Year, model.Make).ToList(), "VehicleDataId", "ModelName");									
 
-						var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+						var baseFolder = _configuration["FtpSettings:BaseUrl"];
 						var tempFolderName = $"{publicTransportGroupRif}-{driverPublicTransportGroupId}-supervision_temp";
-						string ftpTempFolderPath = Path.Combine(ftpBaseUrl, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
+						string tempFolderPath = Path.Combine(baseFolder, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
 
-						await _ftpService.DeleteFilesInFolderAsync(ftpTempFolderPath);
+						await _fileStorage.DeleteFilesInFolderAsync(tempFolderPath);
 
 						if (securityGroupId != 1)
 						{
@@ -728,6 +727,8 @@ namespace SuperTransp.Controllers
 
 							ViewBag.IsTotalAccess = true;
 						}
+
+						ViewBag.CanDeletePictures = securityGroupId == 1 || _security.IsTotalAccess(3);
 
 						if (driver != null)
 						{
@@ -831,18 +832,18 @@ namespace SuperTransp.Controllers
 					: "El archivo no es una imagen válida (JPG, PNG, GIF o WEBP).");
 			}
 
-			var ftpFolderPath = Path.Combine(_configuration["FtpSettings:BaseUrl"]!, stateName.ToUpper().Trim()).Replace("\\", "/");
-			var ftpSubFolderPath = $"{ftpFolderPath}/{temporaryFolderName}";
+			var stateFolderPath = Path.Combine(_configuration["FtpSettings:BaseUrl"]!, stateName.ToUpper().Trim()).Replace("\\", "/");
+			var subFolderPath = $"{stateFolderPath}/{temporaryFolderName}";
 
 			try
 			{
-				if (!await _ftpService.FolderExistsAsync(ftpFolderPath))
-					await _ftpService.CreateFolderAsync(ftpFolderPath);
+				if (!await _fileStorage.FolderExistsAsync(stateFolderPath))
+					await _fileStorage.CreateFolderAsync(stateFolderPath);
 
-				if (!await _ftpService.FolderExistsAsync(ftpSubFolderPath))
-					await _ftpService.CreateFolderAsync(ftpSubFolderPath);
+				if (!await _fileStorage.FolderExistsAsync(subFolderPath))
+					await _fileStorage.CreateFolderAsync(subFolderPath);
 
-				await _ftpService.UploadFileAsync(memoryStream, ftpSubFolderPath, $"{Guid.NewGuid()}{extension}");
+				await _fileStorage.UploadFileAsync(memoryStream, subFolderPath, $"{Guid.NewGuid()}{extension}");
 
 				return Ok(new { message = "Archivo cargado exitosamente" });
 			}
@@ -860,13 +861,13 @@ namespace SuperTransp.Controllers
 				if (!UploadedFile.IsSafeFolderName(stateName) || !UploadedFile.IsSafeFolderName(publicTransportGroupRif))
 					return Json("ERROR");
 
-				var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+				var baseFolder = _configuration["FtpSettings:BaseUrl"];
 				var newFolderName = $"{stateName.ToUpper().Trim()}";
-				var ftpFolderPath = Path.Combine(ftpBaseUrl, newFolderName).Replace("\\", "/");
+				var stateFolderPath = Path.Combine(baseFolder, newFolderName).Replace("\\", "/");
 				var subFolderName = $"{publicTransportGroupRif}-{driverPublicTransportGroupId}-supervision_temp";
-				var ftpSubFolderPath = Path.Combine(ftpFolderPath, subFolderName).Replace("\\", "/");
+				var subFolderPath = Path.Combine(stateFolderPath, subFolderName).Replace("\\", "/");
 
-				await _ftpService.DeleteFilesInFolderAsync(ftpSubFolderPath);
+				await _fileStorage.DeleteFilesInFolderAsync(subFolderPath);
 
 				return Json("OK");
 			}
@@ -874,91 +875,155 @@ namespace SuperTransp.Controllers
 			return Json("ERROR");
 		}
 
+		// Deletes one saved picture of a unit: the file and its row. The folder comes from the database, never from the browser.
+		[HttpPost]
+		public async Task<JsonResult> DeleteSupervisionPicture(int supervisionPictureId)
+		{
+			const string noPermission = "No tiene permisos para eliminar esta imagen.";
+
+			try
+			{
+				if (CheckSessionAndPermission(3) != null)
+					return Json(new { success = false, message = noPermission });
+
+				int securityGroupId = HttpContext.Session.GetInt32("SecurityGroupId") ?? 0;
+				int securityUserId = HttpContext.Session.GetInt32("SecurityUserId") ?? 0;
+
+				// Same access needed to save the supervision: who deletes a picture must be able to add the new one
+				if (securityGroupId != 1 && !_security.IsTotalAccess(3))
+					return Json(new { success = false, message = noPermission });
+
+				var picture = _supervision.GetPictureById(supervisionPictureId);
+
+				if (picture == null)
+					return Json(new { success = false, message = "La imagen ya no existe. Actualice la página." });
+
+				var ptg = _publicTransportGroup.GetPublicTransportGroupById(picture.PublicTransportGroupId);
+
+				if (ptg.PublicTransportGroupId == 0)
+					return Json(new { success = false, message = "No se encontró la organización de la imagen." });
+
+				// Module 6: access to every state
+				if (securityGroupId != 1 && !_security.GroupHasAccessToModule(securityGroupId, 6) && ptg.StateId != HttpContext.Session.GetInt32("StateId"))
+					return Json(new { success = false, message = noPermission });
+
+				if (!_supervision.IsUserSupervisingPublicTransportGroup(securityUserId, picture.PublicTransportGroupId) && !_security.GroupHasAccessToModule(securityGroupId, 28))
+					return Json(new { success = false, message = "Esta organización está siendo supervisada por otro supervisor." });
+
+				if (_supervision.IsSupervisionSummaryDoneByPtgId(picture.PublicTransportGroupId) && !_security.GroupHasAccessToModule(securityGroupId, 19))
+					return Json(new { success = false, message = noPermission });
+
+				var fileName = Path.GetFileName(picture.VehicleImageUrl ?? string.Empty);
+
+				// The file goes first: if anything fails, the picture is still in the list and can be deleted again
+				if (!string.IsNullOrEmpty(fileName))
+				{
+					var picturesFolderPath = $"{_configuration["FtpSettings:BaseUrl"]}/{ptg.StateName!.ToUpper().Trim()}/{ptg.PublicTransportGroupRif!.Trim()}-{picture.DriverId}-supervision";
+
+					await _fileStorage.DeleteFileAsync($"{picturesFolderPath}/{fileName}");
+				}
+
+				_supervision.DeletePictureById(supervisionPictureId);
+				_security.AddLogbook(supervisionPictureId, true, $"imagen de supervisión {fileName} - organización: {ptg.PTGCompleteName} - RIF: {ptg.PublicTransportGroupRif} - código socio: {picture.PartnerNumber}");
+
+				return Json(new { success = true });
+			}
+			catch (Exception ex)
+			{
+				Console.WriteLine($"Error al eliminar la imagen {supervisionPictureId}: {ex.Message}");
+				return Json(new { success = false, message = "No se pudo eliminar la imagen. Intente nuevamente." });
+			}
+		}
+
+		// Address of a stored picture. Works with or without a final slash in FtpSettings:BaseUrl and BaseImagesUrl
+		private string PictureUrl(string folderPath, string fileName)
+		{
+			var relativePath = folderPath[_configuration["FtpSettings:BaseUrl"]!.Length..].TrimStart('/');
+
+			return $"{_configuration["FtpSettings:BaseImagesUrl"]!.TrimEnd('/')}/{relativePath}/{fileName}";
+		}
+
+		// A disk error is not hidden: it reaches the caller, so the supervision is not saved without its pictures
 		private async Task<List<SupervisionPictures>> SupervisionPictureUrl(string stateName, string publicTransportGroupRif, int driverIdentityDocument, int partnerNumber, int driverId, int ptgMode, int publicTransportGroupId)
 		{
-			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
-			var baseImagesUrl = _configuration["FtpSettings:BaseImagesUrl"];
+			var baseFolder = _configuration["FtpSettings:BaseUrl"];
 
 			var newFolderName = $"{stateName.ToUpper().Trim()}";
-			var ftpFolderPath = $"{ftpBaseUrl}/{newFolderName}";
+			var stateFolderPath = $"{baseFolder}/{newFolderName}";
 			var subFolderName = $"{publicTransportGroupRif}-{driverId}-supervision_temp";
 			var subFinalFolderName = $"{publicTransportGroupRif}-{driverId}-supervision";
-			var ftpSubFolderPath = $"{ftpFolderPath}/{subFolderName}";
-			var ftpfinalFolderPath = $"{ftpFolderPath}/{subFinalFolderName}";
+			var subFolderPath = $"{stateFolderPath}/{subFolderName}";
+			var finalFolderPath = $"{stateFolderPath}/{subFinalFolderName}";
 
 			var images = new List<SupervisionPictures>();
 
 			// Paso 1.0: Verificar si la carpeta del estado existe antes de crearla
-			if (!await _ftpService.FolderExistsAsync(ftpFolderPath))
+			if (!await _fileStorage.FolderExistsAsync(stateFolderPath))
 			{
-				await _ftpService.CreateFolderAsync(ftpFolderPath);
+				await _fileStorage.CreateFolderAsync(stateFolderPath);
 			}
 
 			// Paso 1: Verificar si la carpeta destino existe antes de crearla
-			if (!await _ftpService.FolderExistsAsync(ftpfinalFolderPath))
+			if (!await _fileStorage.FolderExistsAsync(finalFolderPath))
 			{
-				await _ftpService.CreateFolderAsync(ftpfinalFolderPath);
+				await _fileStorage.CreateFolderAsync(finalFolderPath);
 			}
 
-			try
+			// Paso 2: Obtener lista de archivos
+			var fileList = await _fileStorage.ListFilesAsync(subFolderPath);
+			if (fileList.Count == 0) return images;
+
+			// Pictures required: 3 for moto taxi (mode 4), 5 for the other modes (taxi included)
+			int requiredPictures = ptgMode == 4 ? 3 : 5;
+			var currentFileList = await _fileStorage.ListFilesAsync(finalFolderPath);
+
+			var replacedFileList = new List<string>();
+
+			if (fileList.Count >= requiredPictures)
 			{
-				// Paso 2: Obtener lista de archivos
-				var fileList = await _ftpService.ListFilesAsync(ftpSubFolderPath);
-				if (fileList.Count == 0) return images;
-
-				// Pictures required: 3 for moto taxi (mode 4), 5 for the other modes (taxi included)
-				int requiredPictures = ptgMode == 4 ? 3 : 5;
-				var currentFileList = await _ftpService.ListFilesAsync(ftpfinalFolderPath);
-
-				if (fileList.Count >= requiredPictures)
-				{
-					// A full set was uploaded: it replaces the current pictures
-					if (currentFileList.Count > 0)
-					{
-						var deleteTasksX = currentFileList.Select(fileName => _ftpService.DeleteFileAsync($"{ftpfinalFolderPath}/{fileName}"));
-						await Task.WhenAll(deleteTasksX);
-					}
-
-					fileList = fileList.Take(requiredPictures).ToList();
-				}
-				else
-				{
-					// Fewer pictures than the full set: they are added to the current ones (which are kept),
-					// without going over the required number
-					int room = Math.Max(0, requiredPictures - currentFileList.Count);
-					fileList = fileList.Take(room).ToList();
-				}
-
-				// Paso 3: Transferir archivos a la carpeta final
-				var transferTasks = fileList.Select(fileName =>
-					_ftpService.TransferFileAsync($"{ftpSubFolderPath}/{fileName}", $"{ftpfinalFolderPath}/{fileName}"));
-				await Task.WhenAll(transferTasks); // Transferencias en paralelo
-
-				// Paso 4: Eliminar archivos de la carpeta temporal
-				await _ftpService.DeleteFilesInFolderAsync(ftpSubFolderPath);
-
-				// Paso 5: Registrar imágenes. Order: the pictures the vehicle already had (in their saved order) first,
-				// then the ones just added, so a new picture is always the last of the list
-				var finalFileNames = await _ftpService.ListFilesAsync(ftpfinalFolderPath);
-				var previousOrder = (_supervision.GetPicturesByPTGIdAndDriverPublicTransportGroupId(publicTransportGroupId, driverId) ?? new List<SupervisionPictures>())
-					.Select(p => Path.GetFileName(p.VehicleImageUrl ?? string.Empty))
-					.ToList();
-
-				var orderedFileNames = previousOrder.Where(finalFileNames.Contains)
-					.Concat(fileList.Where(finalFileNames.Contains))
-					.Concat(finalFileNames)
-					.Distinct()
-					.ToList();
-
-				foreach (var fileName in orderedFileNames)
-				{
-					var filePath = $"{ftpfinalFolderPath}/{fileName}".Replace(ftpBaseUrl, baseImagesUrl);
-					images.Add(new SupervisionPictures { VehicleImageUrl = filePath });
-				}
+				// A full set was uploaded: it replaces the current pictures
+				replacedFileList = currentFileList;
+				fileList = fileList.Take(requiredPictures).ToList();
 			}
-			catch (Exception ex)
+			else
 			{
-				Console.WriteLine($"Error FTP: {ex.Message}");
+				// Fewer pictures than the full set: they are added to the current ones (which are kept),
+				// without going over the required number
+				int room = Math.Max(0, requiredPictures - currentFileList.Count);
+				fileList = fileList.Take(room).ToList();
+			}
+
+			// Paso 3: Transferir archivos a la carpeta final
+			var transferTasks = fileList.Select(fileName =>
+				_fileStorage.TransferFileAsync($"{subFolderPath}/{fileName}", $"{finalFolderPath}/{fileName}"));
+			await Task.WhenAll(transferTasks); // Transferencias en paralelo
+
+			// The replaced pictures are deleted only once the new ones are in place
+			foreach (var fileName in replacedFileList)
+			{
+				await _fileStorage.DeleteFileAsync($"{finalFolderPath}/{fileName}");
+			}
+
+			// Paso 4: Eliminar archivos de la carpeta temporal
+			await _fileStorage.DeleteFilesInFolderAsync(subFolderPath);
+
+			// Paso 5: Registrar imágenes. Order: the pictures the vehicle already had (in their saved order) first,
+			// then the ones just added, so a new picture is always the last of the list
+			var finalFileNames = await _fileStorage.ListFilesAsync(finalFolderPath);
+			var previousOrder = (_supervision.GetPicturesByPTGIdAndDriverPublicTransportGroupId(publicTransportGroupId, driverId) ?? new List<SupervisionPictures>())
+				.Select(p => Path.GetFileName(p.VehicleImageUrl ?? string.Empty))
+				.ToList();
+
+			var orderedFileNames = previousOrder.Where(finalFileNames.Contains)
+				.Concat(fileList.Where(finalFileNames.Contains))
+				.Concat(finalFileNames)
+				.Distinct()
+				.ToList();
+
+			foreach (var fileName in orderedFileNames)
+			{
+				var filePath = PictureUrl(finalFolderPath, fileName);
+				images.Add(new SupervisionPictures { VehicleImageUrl = filePath });
 			}
 
 			return images;
@@ -967,73 +1032,63 @@ namespace SuperTransp.Controllers
 		private async Task<List<SupervisionSummaryPictures>> SupervisionSummaryPictureUrlAsync(string stateName, string publicTransportGroupRif)
 		{
 			int? stateId = HttpContext.Session.GetInt32("StateId");
-			var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
-			var ftpUsername = _configuration["FtpSettings:Username"];
-			var ftpPassword = _configuration["FtpSettings:Password"];
-			var baseImagesUrl = _configuration["FtpSettings:BaseImagesUrl"];
+			var baseFolder = _configuration["FtpSettings:BaseUrl"];
 
 			var newFolderName = $"{stateName.ToUpper().Trim()}";
-			var ftpFolderPath = $"{ftpBaseUrl}/{newFolderName}";
+			var stateFolderPath = $"{baseFolder}/{newFolderName}";
 			var subFolderName = $"{publicTransportGroupRif}-resumen_supervision_temp";
 			var subFinalFolderName = $"{publicTransportGroupRif}-resumen_supervision";
 			var supervisionFolderName = "RESUMEN_DE_SUPERVISION";
 			var roundFolderName = string.Empty;
-			var ftpSubFolderPath = $"{ftpFolderPath}/{subFolderName}";
-			var ftpFinalFolderPath = $"{ftpFolderPath}/{subFinalFolderName}";
+			var subFolderPath = $"{stateFolderPath}/{subFolderName}";
+			var finalFolderPath = $"{stateFolderPath}/{subFinalFolderName}";
 			var images = new List<SupervisionSummaryPictures>();
 
-			try
+			roundFolderName = $"VUELTA_{_supervision.GetActiveSupervisionRoundByStateId((int)stateId).SupervisionRoundStartDate.ToString("MM-yyyy")}";
+
+			// Verificar si la carpeta RESUMEN_DE_SUPERVISION existe antes de crearla
+			if (!await _fileStorage.FolderExistsAsync($"{stateFolderPath}/{supervisionFolderName}"))
 			{
-				roundFolderName = $"VUELTA_{_supervision.GetActiveSupervisionRoundByStateId((int)stateId).SupervisionRoundStartDate.ToString("MM-yyyy")}";
-
-				// Verificar si la carpeta RESUMEN_DE_SUPERVISION existe antes de crearla
-				if (!await _ftpService.FolderExistsAsync($"{ftpFolderPath}/{supervisionFolderName}"))
-				{
-					await _ftpService.CreateFolderAsync($"{ftpFolderPath}/{supervisionFolderName}");
-				}
-
-				// Verificar si la carpeta VUELTA existe antes de crearla
-				if (!await _ftpService.FolderExistsAsync($"{ftpFolderPath}/{supervisionFolderName}/{roundFolderName}"))
-				{
-					await _ftpService.CreateFolderAsync($"{ftpFolderPath}/{supervisionFolderName}/{roundFolderName}");
-				}
-
-				ftpFinalFolderPath = $"{ftpFolderPath}/{supervisionFolderName}/{roundFolderName}/{subFinalFolderName}";
-				// Paso 1: Verificar si la carpeta destino existe antes de crearla
-				if (!await _ftpService.FolderExistsAsync(ftpFinalFolderPath))
-				{
-					await _ftpService.CreateFolderAsync(ftpFinalFolderPath);
-				}
-
-				// Paso 2: Obtener lista de archivos
-				var fileList = await _ftpService.ListFilesAsync(ftpSubFolderPath);
-				if (fileList.Count == 0) return images;
-
-				// Paso 3: Transferir archivos a la carpeta final
-				var transferTasks = fileList.Select(fileName =>
-					_ftpService.TransferFileAsync($"{ftpSubFolderPath}/{fileName}", $"{ftpFinalFolderPath}/{fileName}"));
-				await Task.WhenAll(transferTasks);
-
-				// Paso 4: Registrar imágenes
-				foreach (var fileName in await _ftpService.ListFilesAsync(ftpSubFolderPath))
-				{
-					var filePath = $"{ftpFinalFolderPath}/{fileName}".Replace(ftpBaseUrl, baseImagesUrl);
-					images.Add(new SupervisionSummaryPictures { SupervisionSummaryPictureUrl = filePath });
-				}
-
-				// Paso 5: Eliminar archivos de la carpeta temporal
-				var deleteTasks = fileList.Select(fileName => _ftpService.DeleteFileAsync($"{ftpSubFolderPath}/{fileName}"));
-				await Task.WhenAll(deleteTasks);
-
-				// Paso 6: Eliminar la carpeta temporal
-				if (await _ftpService.FolderExistsAsync(ftpSubFolderPath))
-				{
-					await _ftpService.DeleteFolderAsync(ftpSubFolderPath);
-				}
+				await _fileStorage.CreateFolderAsync($"{stateFolderPath}/{supervisionFolderName}");
 			}
-			catch (WebException ex)
+
+			// Verificar si la carpeta VUELTA existe antes de crearla
+			if (!await _fileStorage.FolderExistsAsync($"{stateFolderPath}/{supervisionFolderName}/{roundFolderName}"))
 			{
-				Console.WriteLine($"Error FTP: {((FtpWebResponse)ex.Response).StatusDescription}");
+				await _fileStorage.CreateFolderAsync($"{stateFolderPath}/{supervisionFolderName}/{roundFolderName}");
+			}
+
+			finalFolderPath = $"{stateFolderPath}/{supervisionFolderName}/{roundFolderName}/{subFinalFolderName}";
+			// Paso 1: Verificar si la carpeta destino existe antes de crearla
+			if (!await _fileStorage.FolderExistsAsync(finalFolderPath))
+			{
+				await _fileStorage.CreateFolderAsync(finalFolderPath);
+			}
+
+			// Paso 2: Obtener lista de archivos
+			var fileList = await _fileStorage.ListFilesAsync(subFolderPath);
+			if (fileList.Count == 0) return images;
+
+			// Paso 3: Transferir archivos a la carpeta final
+			var transferTasks = fileList.Select(fileName =>
+				_fileStorage.TransferFileAsync($"{subFolderPath}/{fileName}", $"{finalFolderPath}/{fileName}"));
+			await Task.WhenAll(transferTasks);
+
+			// Paso 4: Registrar imágenes
+			foreach (var fileName in await _fileStorage.ListFilesAsync(subFolderPath))
+			{
+				var filePath = PictureUrl(finalFolderPath, fileName);
+				images.Add(new SupervisionSummaryPictures { SupervisionSummaryPictureUrl = filePath });
+			}
+
+			// Paso 5: Eliminar archivos de la carpeta temporal
+			var deleteTasks = fileList.Select(fileName => _fileStorage.DeleteFileAsync($"{subFolderPath}/{fileName}"));
+			await Task.WhenAll(deleteTasks);
+
+			// Paso 6: Eliminar la carpeta temporal
+			if (await _fileStorage.FolderExistsAsync(subFolderPath))
+			{
+				await _fileStorage.DeleteFolderAsync(subFolderPath);
 			}
 
 			return images;
@@ -1301,12 +1356,12 @@ namespace SuperTransp.Controllers
 					
 				if (ptg != null) 
 				{
-					var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+					var baseFolder = _configuration["FtpSettings:BaseUrl"];
 					string stateName = ptg.StateName;
 					var tempFolderName = $"{ptg.PublicTransportGroupRif}-resumen_supervision_temp";
-					string ftpTempFolderPath = Path.Combine(ftpBaseUrl, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
+					string tempFolderPath = Path.Combine(baseFolder, stateName.ToUpper().Trim(), tempFolderName).Replace("\\", "/");
 
-					await _ftpService.DeleteFilesInFolderAsync(ftpTempFolderPath);
+					await _fileStorage.DeleteFilesInFolderAsync(tempFolderPath);
 
 					var model = new SupervisionSummaryViewModel
 					{
@@ -1473,11 +1528,11 @@ namespace SuperTransp.Controllers
 		{
 			var summaryData = _supervision.GetSupervisionSummaryById(supervisionSummaryId);
 			var summaryFolderName = string.Empty;
-			string ftpFilesFolderPath = string.Empty;
+			string filesFolderPath = string.Empty;
 
 			if (summaryData != null)
 			{
-				var ftpBaseUrl = _configuration["FtpSettings:BaseUrl"];
+				var baseFolder = _configuration["FtpSettings:BaseUrl"];
 				var stateName = summaryData.StateName.ToUpper();
 				var summaryParentFolderName = "RESUMEN_DE_SUPERVISION";
 				summaryFolderName = $"{summaryData.PublicTransportGroupRif}-resumen_supervision";
@@ -1497,8 +1552,8 @@ namespace SuperTransp.Controllers
 							var match = Regex.Match(url, @"RESUMEN_DE_SUPERVISION/VUELTA_\d{2}-\d{4}");
 							if (match.Success)
 							{
-								ftpFilesFolderPath = Path.Combine(
-									ftpBaseUrl,
+								filesFolderPath = Path.Combine(
+									baseFolder,
 									stateName.ToUpper().Trim(),
 									match.Value,
 									summaryFolderName
@@ -1508,9 +1563,9 @@ namespace SuperTransp.Controllers
 					}
 				}
 
-				if (!string.IsNullOrEmpty(ftpFilesFolderPath))
+				if (!string.IsNullOrEmpty(filesFolderPath))
 				{
-					await _ftpService.DeleteFilesInFolderAsync(ftpFilesFolderPath);
+					await _fileStorage.DeleteFilesInFolderAsync(filesFolderPath);
 				}
 
 				_supervision.DeleteSupervisionSummaryById(supervisionSummaryId);

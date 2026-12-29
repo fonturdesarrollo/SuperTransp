@@ -111,11 +111,9 @@ builder.Services.AddTransient<IExchangeRate, ExchangeRate>();
 builder.Services.AddSingleton<BcvScraperService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BcvScraperService>());
 builder.Services.AddScoped<ClientInfoService>();
-// FtpSettings:BaseUrl decides where the pictures are stored: a folder of the server or an ftp:// address
-if (LocalFileStorageService.IsLocalFolder(builder.Configuration["FtpSettings:BaseUrl"]))
-	builder.Services.AddScoped<IFtpService, LocalFileStorageService>();
-else
-	builder.Services.AddScoped<IFtpService, FtpService>();
+// The pictures are stored in a folder of the server. Checked here so that a wrong setting stops the start, not the first upload
+var picturesFolder = LocalFileStorageService.GetRootFolder(builder.Configuration);
+builder.Services.AddScoped<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddScoped<IUniverse, Universe>();
 builder.Services.AddScoped<IExcelExporter, ExcelExporter>();
 builder.Services.AddScoped<IApiCore, ApiCore>();
@@ -142,6 +140,18 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 });
 
 app.UseStaticFiles();
+
+// In production IIS serves the pictures (virtual directory "imagenes-supervision"); in development, the site itself
+if (app.Environment.IsDevelopment())
+{
+	Directory.CreateDirectory(picturesFolder);
+	app.UseStaticFiles(new StaticFileOptions
+	{
+		FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(picturesFolder),
+		RequestPath = "/imagenes-supervision"
+	});
+}
+
 app.UseRouting();
 app.UseSession();
 
