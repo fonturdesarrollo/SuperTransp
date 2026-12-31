@@ -1425,17 +1425,12 @@ namespace SuperTransp.Core
 							}
 						}
 
-						var ptg = GetDriverPublicTransportGroupByPtgId(model.PublicTransportGroupId);
+						// The list has one row per driver: it is empty when the organization has none
+						var ptg = GetDriverPublicTransportGroupByPtgId(model.PublicTransportGroupId)?.FirstOrDefault();
 
-						var ptgFullName = string.Empty;
-						var ptgRif = string.Empty;
+						var ptgFullName = ptg?.PTGCompleteName ?? model.PTGCompleteName;
+						var ptgRif = ptg?.PublicTransportGroupRif ?? model.PublicTransportGroupRif;
 						var files = 0;
-
-						if (ptg != null)
-						{
-							ptgFullName = ptg.FirstOrDefault().PTGCompleteName;
-							ptgRif = ptg.FirstOrDefault().PublicTransportGroupRif;
-						}
 
 						if(model.Pictures != null && model.Pictures.Any())
 						{
