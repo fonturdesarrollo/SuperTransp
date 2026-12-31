@@ -14,17 +14,23 @@ namespace SuperTransp.Core
 		public string SiteKey { get; set; } = string.Empty;
 		public string SecretKey { get; set; } = string.Empty;
 
-		// Failed login attempts (per session or per IP) allowed before the captcha is required.
+		// Failed login attempts allowed before the captcha is required, per browser session, per user
+		// login and per IP. The IP limit is higher because a whole office can share one address.
 		public int FailedAttemptsBeforeCaptcha { get; set; } = 3;
+		public int FailedAttemptsBeforeCaptchaPerUser { get; set; } = 3;
+		public int FailedAttemptsBeforeCaptchaPerIp { get; set; } = 15;
 
-		// How long failed attempts from the same IP are remembered after the last one.
+		// How long the failed attempts that lead to the captcha (per user and per IP) are remembered after the last one.
 		public int FailedAttemptsWindowMinutes { get; set; } = 15;
 
-		// Failed attempts on the same user before the user is blocked in the database (SecurityStatusId).
-		// Applies even when the captcha is off. 0 or less turns the automatic block off.
+		// Failed attempts on the same user before its login is locked for BlockMinutes.
+		// Applies even when the captcha is off. 0 or less turns the automatic lock off.
 		public int FailedAttemptsBeforeBlock { get; set; } = 10;
 
-		// How long failed attempts on the same user are remembered after the last one.
+		// How long the automatic lock lasts.
+		public int BlockMinutes { get; set; } = 15;
+
+		// How long the failed attempts that lead to the lock are remembered after the last one.
 		public int BlockWindowHours { get; set; } = 24;
 
 		// Hosts (no scheme, port or path) the captcha may be solved on, e.g. "190.202.9.37".
@@ -116,16 +122,17 @@ namespace SuperTransp.Core
 		}
 	}
 
-	// Counts failed logins three ways:
-	// - per session and per client IP, to decide when the captcha is required. The IP count stops
-	//   someone from skipping the captcha by dropping the session cookie; the session count covers
-	//   clients whose IP can't be read.
-	// - per user login, to decide when that user is blocked in the database. Counting per user (and
-	//   not per session) means a mistyped login doesn't block whoever is typed next.
+	// Counts failed logins:
+	// - per session, per user login and per client IP, to decide when the captcha is required. The
+	//   user and IP counts stop someone from skipping it by dropping the session cookie.
+	// - per user login, to lock that login for a few minutes. The lock lives in memory, not in the
+	//   database, so it ends by itself and nobody can disable someone else's account for good.
+	// Logins that don't exist are counted and locked too, so none of this tells which ones do.
 	public class LoginAttempts
 	{
 		private const string SessionKey = "LoginFailedAttempts";
 
+		private readonly object _counterLock = new();
 		private readonly IMemoryCache _cache;
 		private readonly ReCaptchaOptions _options;
 
@@ -135,47 +142,52 @@ namespace SuperTransp.Core
 			_options = options.Value;
 		}
 
-		public bool IsCaptchaRequired(HttpContext context)
+		public int BlockMinutes => Math.Max(1, _options.BlockMinutes);
+
+		// The login is null when the page is opened, before anyone has typed it
+		public bool IsCaptchaRequired(HttpContext context, string? login)
 		{
 			if (!_options.IsConfigured)
 			{
 				return false;
 			}
 
-			var threshold = _options.FailedAttemptsBeforeCaptcha;
-			return GetSessionCount(context) >= threshold || GetIpCount(context) >= threshold;
+			return GetSessionCount(context) >= _options.FailedAttemptsBeforeCaptcha
+				|| GetCount(IpKey(context)) >= _options.FailedAttemptsBeforeCaptchaPerIp
+				|| (!string.IsNullOrWhiteSpace(login) && GetCount(LoginKey("Captcha", login)) >= _options.FailedAttemptsBeforeCaptchaPerUser);
 		}
 
-		// Registers a failed attempt with the given login. Returns true when that login has just
-		// reached the block threshold and must be blocked.
+		public bool IsLocked(string login) => _cache.TryGetValue(LoginKey("Locked", login), out _);
+
+		// Registers a failed attempt with the given login. Returns true when it has just locked that login.
 		public bool RegisterFailure(HttpContext context, string login)
 		{
 			context.Session.SetInt32(SessionKey, GetSessionCount(context) + 1);
 
-			var ipKey = IpCacheKey(context);
-			if (ipKey is not null)
-			{
-				_cache.Set(ipKey, GetIpCount(context) + 1,
-					TimeSpan.FromMinutes(Math.Max(1, _options.FailedAttemptsWindowMinutes)));
-			}
+			var captchaWindow = TimeSpan.FromMinutes(Math.Max(1, _options.FailedAttemptsWindowMinutes));
 
-			if (_options.FailedAttemptsBeforeBlock <= 0)
+			// Attempts sent at the same time must not overwrite each other's count
+			lock (_counterLock)
 			{
-				return false;
-			}
+				Increment(IpKey(context), captchaWindow);
+				Increment(LoginKey("Captcha", login), captchaWindow);
 
-			var loginKey = LoginCacheKey(login);
-			var loginCount = (_cache.TryGetValue(loginKey, out int count) ? count : 0) + 1;
-			if (loginCount >= _options.FailedAttemptsBeforeBlock)
-			{
-				// Start from zero once blocked, so a single mistake after an admin unblocks
-				// the user doesn't block it again.
-				_cache.Remove(loginKey);
+				if (_options.FailedAttemptsBeforeBlock <= 0)
+				{
+					return false;
+				}
+
+				var blockKey = LoginKey("Block", login);
+				if (Increment(blockKey, TimeSpan.FromHours(Math.Max(1, _options.BlockWindowHours))) < _options.FailedAttemptsBeforeBlock)
+				{
+					return false;
+				}
+
+				// Start from zero, so a single mistake after the lock ends doesn't lock the login again
+				_cache.Remove(blockKey);
+				_cache.Set(LoginKey("Locked", login), true, TimeSpan.FromMinutes(BlockMinutes));
 				return true;
 			}
-
-			_cache.Set(loginKey, loginCount, TimeSpan.FromHours(Math.Max(1, _options.BlockWindowHours)));
-			return false;
 		}
 
 		// The IP count is not cleared on success: clearing it would let someone with one valid
@@ -183,23 +195,23 @@ namespace SuperTransp.Core
 		public void Reset(HttpContext context, string login)
 		{
 			context.Session.Remove(SessionKey);
-			_cache.Remove(LoginCacheKey(login));
+			_cache.Remove(LoginKey("Captcha", login));
+			_cache.Remove(LoginKey("Block", login));
 		}
+
+		private int Increment(string key, TimeSpan window)
+		{
+			var count = GetCount(key) + 1;
+			_cache.Set(key, count, window);
+			return count;
+		}
+
+		private int GetCount(string key) => _cache.TryGetValue(key, out int count) ? count : 0;
 
 		private static int GetSessionCount(HttpContext context) => context.Session.GetInt32(SessionKey) ?? 0;
 
-		private int GetIpCount(HttpContext context)
-		{
-			var ipKey = IpCacheKey(context);
-			return ipKey is not null && _cache.TryGetValue(ipKey, out int count) ? count : 0;
-		}
+		private static string IpKey(HttpContext context) => $"LoginFailedAttempts:Ip:{context.Connection.RemoteIpAddress}";
 
-		private static string? IpCacheKey(HttpContext context)
-		{
-			var ip = context.Connection.RemoteIpAddress;
-			return ip is null ? null : $"LoginFailedAttempts:Ip:{ip}";
-		}
-
-		private static string LoginCacheKey(string login) => $"LoginFailedAttempts:Login:{login.Trim().ToUpperInvariant()}";
+		private static string LoginKey(string counter, string login) => $"LoginFailedAttempts:{counter}:{login.Trim().ToUpperInvariant()}";
 	}
 }

@@ -167,34 +167,6 @@ namespace SuperTransp.Core
 			}
 		}
 
-		public bool BlockLogin(string login)
-		{
-			try
-			{
-				using (SqlConnection sqlConnection = GetConnection())
-				{
-					if (sqlConnection.State == ConnectionState.Closed)
-					{
-						sqlConnection.Open();
-					}
-
-					using (SqlCommand cmd = new SqlCommand("UPDATE SecurityUser SET SecurityStatusId = @SecurityStatusId WHERE Login = @Login", sqlConnection))
-					{
-						cmd.Parameters.Add("@SecurityStatusId", SqlDbType.Int).Value = 3;
-						cmd.Parameters.Add("@Login", SqlDbType.VarChar).Value = login;
-
-						cmd.ExecuteNonQuery();
-
-						return true;
-					}
-				}
-			}
-			catch (Exception ex)
-			{
-				throw new Exception($"Error al bloquear el login {ex.Message}", ex);
-			}
-		}
-
 		public bool IsTotalAccess(int securityModuleId)
 		{
 			try

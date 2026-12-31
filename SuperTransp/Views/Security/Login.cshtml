@@ -131,7 +131,13 @@
 								else if(ViewBag.InvalidUser == "blocked")
 								{
 									<div>
-										<h5 style="color: #be3113; text-align:center;">Usuario bloqueado por número de intentos fallidos al iniciar</h5>
+										<h5 style="color: #be3113; text-align:center;">Usuario bloqueado. Comuníquese con el administrador del sistema</h5>
+									</div>
+								}
+								else if(ViewBag.InvalidUser == "locked")
+								{
+									<div>
+										<h5 style="color: #be3113; text-align:center;">Demasiados intentos fallidos con este usuario. Espere @ViewBag.BlockMinutes minutos e intente de nuevo</h5>
 									</div>
 								}
 								else if(ViewBag.InvalidUser == "captcha")

@@ -199,11 +199,16 @@
 
 				$.ajax({
 					url: checkExistingUrl,
+					type: 'POST',
 					data: {
-						securityUserId: securityUserId
+						securityUserId: securityUserId,
+						__RequestVerificationToken: $('input[name="__RequestVerificationToken"]').val()
 					},
 					success: function (data) {
-						alert("Clave restablecida correctamente a: 1");
+						alert(data.success ? "Clave restablecida correctamente a: 1" : data.message);
+					},
+					error: function () {
+						alert("No se pudo restablecer la clave. Intente nuevamente.");
 					},
 					cache: false
 				});

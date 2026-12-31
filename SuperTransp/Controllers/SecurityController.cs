@@ -57,37 +57,48 @@ namespace SuperTransp.Controllers
                     return LoginView();
                 }
 
+                // While locked the password is not checked at all, not even to change the message: that
+                // would let someone keep guessing. It is the same for logins that don't exist
+                if (_loginAttempts.IsLocked(model.Login))
+                {
+                    return LockedView(model.Login);
+                }
+
                 // After too many failed attempts the captcha must be solved before the credentials
                 // are even looked up, so they can't be guessed or used to probe for valid users
-                if (_loginAttempts.IsCaptchaRequired(HttpContext))
+                if (_loginAttempts.IsCaptchaRequired(HttpContext, model.Login))
                 {
                     var token = Request.Form["g-recaptcha-response"].ToString();
                     var remoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
                     if (!await _reCaptcha.VerifyAsync(token, remoteIp, HttpContext.RequestAborted))
                     {
                         ViewBag.InvalidUser = "captcha";
-                        return LoginView();
+                        return LoginView(model.Login);
                     }
                 }
 
                 model.Password = _security.Encrypt(model.Password);
 
-                if (_security.IsInactiveLogin(model.Login))
-                {
-                    ViewBag.InvalidUser = "inactive";
-                    return LoginView();
-                }
-
-                if (_security.IsBlockedLogin(model.Login))
-                {
-                    ViewBag.InvalidUser = "blocked";
-                    return LoginView();
-                }
-
                 var validUser = _security.GetValidUser(model.Login, model.Password);
 
-                if (validUser != null && validUser.SecurityUserId != 0)
+                // SQL Server also matches other spellings of a login (e.g. full-width letters). They are rejected
+                // because each spelling would have its own attempt counter
+                if (validUser != null && validUser.SecurityUserId != 0 &&
+                    string.Equals(validUser.Login?.Trim(), model.Login.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
+                    // Told only to whoever knows the password: otherwise it would reveal which users exist
+                    if (_security.IsInactiveLogin(model.Login))
+                    {
+                        ViewBag.InvalidUser = "inactive";
+                        return LoginView(model.Login);
+                    }
+
+                    if (_security.IsBlockedLogin(model.Login))
+                    {
+                        ViewBag.InvalidUser = "blocked";
+                        return LoginView(model.Login);
+                    }
+
                     _loginAttempts.Reset(HttpContext, model.Login);
                     SetUserSession(validUser);
 
@@ -100,8 +111,13 @@ namespace SuperTransp.Controllers
                     return RedirectToAction("Index", "Home");
                 }
 
-                HandleLoginAttempts(model.Login);
-                return LoginView();
+                if (_loginAttempts.RegisterFailure(HttpContext, model.Login))
+                {
+                    return LockedView(model.Login);
+                }
+
+                ViewBag.InvalidUser = "true";
+                return LoginView(model.Login);
             }
             catch (Exception ex)
             {
@@ -123,24 +139,17 @@ namespace SuperTransp.Controllers
             HttpContext.Session.SetString("SecurityGroupDescription", user.SecurityGroupDescription ?? "");
         }
 
-        // Counts the failure; blocks the user in the database when it reaches ReCaptcha:FailedAttemptsBeforeBlock
-        private void HandleLoginAttempts(string login)
+        private IActionResult LockedView(string login)
         {
-            if (_loginAttempts.RegisterFailure(HttpContext, login))
-            {
-                _security.BlockLogin(login);
-                ViewBag.InvalidUser = "blocked";
-            }
-            else
-            {
-                ViewBag.InvalidUser = "true";
-            }
+            ViewBag.InvalidUser = "locked";
+            ViewBag.BlockMinutes = _loginAttempts.BlockMinutes;
+            return LoginView(login);
         }
 
         // Login view, with the captcha when the failed attempts reached the limit
-        private IActionResult LoginView()
+        private IActionResult LoginView(string? login = null)
         {
-            if (_loginAttempts.IsCaptchaRequired(HttpContext))
+            if (_loginAttempts.IsCaptchaRequired(HttpContext, login))
             {
                 ViewData["ReCaptchaSiteKey"] = _reCaptchaOptions.SiteKey;
             }
@@ -681,23 +690,36 @@ namespace SuperTransp.Controllers
             }
         }
 
+		// POST only, so it can't be triggered from a link and the antiforgery token is checked
+		[HttpPost]
 		public JsonResult ResetPassword(int securityUserId)
 		{
 			try
 			{
-				if (!IsUserLoggedIn() || !ModelState.IsValid)
-					RedirectToAction("Login", "Security");
+				if (!IsUserLoggedIn() || !CanResetPassword(securityUserId))
+					return Json(new { success = false, message = "No tiene permiso para restablecer la clave de este usuario." });
 
-				int securityGroupModuleId = _security.ResetPassword(securityUserId);
+				_security.ResetPassword(securityUserId);
 
-				TempData["SuccessMessage"] = "Clave restablecida correctamente a: 1";
-
-				return Json("OK");
+				return Json(new { success = true });
 			}
-			catch (Exception ex)
+			catch (Exception)
 			{
-				return Json(ex.Message);
+				return Json(new { success = false, message = "No se pudo restablecer la clave. Intente nuevamente." });
 			}
+		}
+
+		// Same rules as the button in EditUser (module 31) and the users shown in UserList
+		private bool CanResetPassword(int securityUserId)
+		{
+			int groupId = GetSessionInt("SecurityGroupId") ?? 0;
+
+			if (!HasAccessToModule(9) || !HasAccessToModule(31))
+				return false;
+
+			var user = _security.GetAllUsersByGroupId(groupId).FirstOrDefault(x => x.SecurityUserId == securityUserId);
+
+			return user != null && (HasAccessToModule(6) || user.StateId == GetSessionInt("StateId"));
 		}
 
 		public JsonResult CheckOldPasswordExist(string paramValue1)
