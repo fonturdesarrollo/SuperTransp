@@ -446,7 +446,9 @@
             <h3>Organizaciones Cargadas</h3>
             <div class="value">
                 @totalPTGLoaded.ToString("N0", new System.Globalization.CultureInfo("de-DE"))
+                @* TEMP-HIDDEN: progress hidden temporarily, remove the Razor comment to show it again
                 <span style="font-size: 1rem; color: #4CAF50; font-weight: 600;">(avance @porcentajeOrgs.ToString("F2", new System.Globalization.CultureInfo("de-DE"))%)</span>
+                *@
             </div>
         </div>
 
@@ -461,7 +463,9 @@
             <h3>Vehículos Cargados por Asociado</h3>
             <div class="value">
                 @totalPartnersLoaded.ToString("N0", new System.Globalization.CultureInfo("de-DE"))
+                @* TEMP-HIDDEN: progress hidden temporarily, remove the Razor comment to show it again
                 <span style="font-size: 1rem; color: #2196F3; font-weight: 600;">(avance @porcentajeSocios.ToString("F2", new System.Globalization.CultureInfo("de-DE"))%)</span>
+                *@
             </div>
         </div>
 
@@ -504,14 +508,18 @@
                 <label for="filter-universo-socios">Universo Asociados</label>
             </div>
             *@
+            @* TEMP-HIDDEN: filter hidden temporarily, remove the Razor comment to show it again
             <div class="filter-option">
                 <input type="checkbox" id="filter-avance-orgs">
                 <label for="filter-avance-orgs">Avance Orgs.</label>
             </div>
+            *@
+            @* TEMP-HIDDEN: filter hidden temporarily, remove the Razor comment to show it again
             <div class="filter-option">
                 <input type="checkbox" id="filter-avance-socios">
                 <label for="filter-avance-socios">Avance Asociados</label>
             </div>
+            *@
         </div>
     </div>
 
