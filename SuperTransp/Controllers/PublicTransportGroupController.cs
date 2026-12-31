@@ -8,7 +8,6 @@ using SuperTransp.Core;
 using SuperTransp.Models;
 using SuperTransp.Utils;
 using System;
-using System.Drawing;
 using System.Globalization;
 using System.Text.Json;
 using System.Reflection.Metadata;
