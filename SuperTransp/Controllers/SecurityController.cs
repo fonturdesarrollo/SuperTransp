@@ -15,15 +15,17 @@ namespace SuperTransp.Controllers
         private readonly LoginAttempts _loginAttempts;
         private readonly IReCaptchaVerifier _reCaptcha;
         private readonly ReCaptchaOptions _reCaptchaOptions;
+        private readonly ILogger<SecurityController> _logger;
 
         public SecurityController(ISecurity security, IGeography geography, LoginAttempts loginAttempts,
-            IReCaptchaVerifier reCaptcha, IOptions<ReCaptchaOptions> reCaptchaOptions)
+            IReCaptchaVerifier reCaptcha, IOptions<ReCaptchaOptions> reCaptchaOptions, ILogger<SecurityController> logger)
         {
             _security = security;
             _geography = geography;
             _loginAttempts = loginAttempts;
             _reCaptcha = reCaptcha;
             _reCaptchaOptions = reCaptchaOptions.Value;
+            _logger = logger;
         }
 
         // Métodos auxiliares para validaciones de sesión y acceso
@@ -113,6 +115,7 @@ namespace SuperTransp.Controllers
 
                 if (_loginAttempts.RegisterFailure(HttpContext, model.Login))
                 {
+                    LogLoginLock(model.Login);
                     return LockedView(model.Login);
                 }
 
@@ -137,6 +140,19 @@ namespace SuperTransp.Controllers
             HttpContext.Session.SetString("SystemVersion", "1.0 r1");
             HttpContext.Session.SetString("SecurityGroupName", user.SecurityGroupName ?? "");
             HttpContext.Session.SetString("SecurityGroupDescription", user.SecurityGroupDescription ?? "");
+        }
+
+        // The login is already locked at this point: a problem with the logbook must not change the answer
+        private void LogLoginLock(string login)
+        {
+            try
+            {
+                _security.AddLoginLockLogbook(login, _loginAttempts.FailedAttemptsBeforeBlock, _loginAttempts.BlockMinutes);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not add the login lock to the logbook");
+            }
         }
 
         private IActionResult LockedView(string login)

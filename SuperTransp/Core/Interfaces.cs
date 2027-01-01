@@ -33,6 +33,7 @@ namespace SuperTransp.Core
 			public string? Encrypt(string plainText);
 			public string? Decrypt(string encryptedText);
 			public int AddLogbook(int processId, bool isDeleteAction, string actionDescription);
+			public void AddLoginLockLogbook(string login, int failedAttempts, int lockMinutes);
 			public bool IsTotalAccess(int securityModuleId);
 			public bool IsUpdateAccess(int securityModuleId);
 			public bool IsBlockedLogin(string login);

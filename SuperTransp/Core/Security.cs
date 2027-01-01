@@ -1096,6 +1096,58 @@ namespace SuperTransp.Core
 			}
 		}
 
+		// Logs that a login was locked after too many failed attempts. Apart from AddLogbook because nobody is
+		// logged in yet: the user is the owner of the login, and the device, whoever made the last attempt
+		public void AddLoginLockLogbook(string login, int failedAttempts, int lockMinutes)
+		{
+			login = login.Trim();
+
+			int userId = 0;
+			// What was typed is not logged when there is no such user: it could be a password typed in the wrong field
+			string userLogin = "USUARIO INEXISTENTE";
+			string userFullName = "USUARIO INEXISTENTE";
+			string userState = "NO DISPONIBLE";
+
+			using SqlConnection sqlConnection = GetConnection();
+			sqlConnection.Open();
+
+			// Trimmed like the attempt counters, because some stored logins have spaces around
+			using (SqlCommand cmd = new("SELECT TOP 1 u.SecurityUserId, u.Login, u.FullName, s.StateName FROM SecurityUser u" +
+				" LEFT JOIN State s ON s.StateId = u.StateId WHERE LTRIM(RTRIM(u.Login)) = @Login", sqlConnection))
+			{
+				cmd.Parameters.AddWithValue("@Login", login);
+
+				using SqlDataReader dr = cmd.ExecuteReader();
+
+				// Compared again because SQL Server also matches other spellings, which don't lock this user
+				if (dr.Read() && string.Equals(dr["Login"].ToString()?.Trim(), login, StringComparison.OrdinalIgnoreCase))
+				{
+					userId = (int)dr["SecurityUserId"];
+					userLogin = login;
+					userFullName = dr["FullName"].ToString() ?? "";
+					userState = dr["StateName"] is string stateName ? stateName : userState;
+				}
+			}
+
+			var client = _clientInfoService.GetClientDetails();
+			var deviceIP = _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+			using SqlCommand logCmd = new("Security_LogbookAdd", sqlConnection) { CommandType = CommandType.StoredProcedure };
+
+			logCmd.Parameters.AddWithValue("@SecurityUserId", userId);
+			logCmd.Parameters.AddWithValue("@DeviceIP", (object?)deviceIP ?? DBNull.Value);
+			logCmd.Parameters.AddWithValue("@DeviceType", (object?)client.DeviceType ?? DBNull.Value);
+			logCmd.Parameters.AddWithValue("@DeviceBrowser", (object?)client.Browser ?? DBNull.Value);
+			logCmd.Parameters.AddWithValue("@DeviceOperatingSystem", (object?)client.OperatingSystem ?? DBNull.Value);
+			logCmd.Parameters.AddWithValue("@UserFullName", userFullName);
+			logCmd.Parameters.AddWithValue("@UserLogin", userLogin);
+			logCmd.Parameters.AddWithValue("@UserState", userState);
+			logCmd.Parameters.AddWithValue("@ActionDescription",
+				$"Bloqueo temporal de {lockMinutes} minutos por {failedAttempts} intentos fallidos al iniciar sesión");
+
+			logCmd.ExecuteNonQuery();
+		}
+
 		// Text of a logbook row as shown in the grid; accent and case insensitive
 		private const string LogbookSearchText = @"CONCAT(SecurityLogbookId, ' ',
 				CONVERT(varchar(10), SecurityLogbookDate, 103), ' ',

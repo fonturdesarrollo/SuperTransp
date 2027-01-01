@@ -144,6 +144,8 @@ namespace SuperTransp.Core
 
 		public int BlockMinutes => Math.Max(1, _options.BlockMinutes);
 
+		public int FailedAttemptsBeforeBlock => _options.FailedAttemptsBeforeBlock;
+
 		// The login is null when the page is opened, before anyone has typed it
 		public bool IsCaptchaRequired(HttpContext context, string? login)
 		{
