@@ -786,6 +786,9 @@ namespace SuperTransp.Controllers
 		[RequestFormLimits(MultipartBodyLengthLimit = 20_000_000)]
 		public async Task<IActionResult> SaveFiles(IFormFile file, string stateName, string driverIdentityDocument, string partnerNumber, string publicTransportGroupRif, string driverId, int driverPublicTransportGroupId)
 		{
+			var denied = CheckUploadPermission();
+			if (denied != null) return denied;
+
 			if (file?.Length > 0 &&
 				!string.IsNullOrEmpty(stateName) &&
 				!string.IsNullOrEmpty(driverIdentityDocument) &&
@@ -801,6 +804,9 @@ namespace SuperTransp.Controllers
 		[HttpPost]
 		public async Task<IActionResult> SaveSummaryFiles(IFormFile file, string stateName, string driverIdentityDocument, string partnerNumber, string publicTransportGroupRif)
 		{
+			var denied = CheckUploadPermission();
+			if (denied != null) return denied;
+
 			if (file?.Length > 0 &&
 				!string.IsNullOrEmpty(stateName) &&
 				!string.IsNullOrEmpty(driverIdentityDocument) &&
@@ -811,6 +817,20 @@ namespace SuperTransp.Controllers
 			}
 
 			return BadRequest("No se pudo subir el archivo.");
+		}
+
+		// Same access needed to save the form. The text is shown by the upload control, so it does not redirect to the login.
+		private IActionResult? CheckUploadPermission()
+		{
+			int? securityGroupId = HttpContext.Session.GetInt32("SecurityGroupId");
+
+			if (securityGroupId == null)
+				return StatusCode(StatusCodes.Status401Unauthorized, "Su sesión ha expirado. Inicie sesión nuevamente.");
+
+			if (securityGroupId != 1 && !_security.IsTotalAccess(3))
+				return StatusCode(StatusCodes.Status403Forbidden, "No tiene permisos para subir archivos.");
+
+			return null;
 		}
 
 		// Common to SaveFiles and SaveSummaryFiles: the file waits in a temporary folder until the form is saved
@@ -1480,7 +1500,7 @@ namespace SuperTransp.Controllers
 		}
 
 		[HttpPost]
-		public IActionResult EditSummary(IFormCollection form, SupervisionSummaryViewModel model, string actionType)
+		public async Task<IActionResult> EditSummary(IFormCollection form, SupervisionSummaryViewModel model, string actionType)
 		{
 			var result = CheckSessionAndPermission(3);
 			if (result != null) return result;
@@ -1492,7 +1512,7 @@ namespace SuperTransp.Controllers
 			{
 				if (actionType == "delete")
 				{
-					return RedirectToAction("DeleteSummary", new { supervisionSummaryId = model.SupervisionSummaryId });
+					return await DeleteSummary(model.SupervisionSummaryId);
 				}
 
 				List<SupervisionSummaryPictures> pictures = new List<SupervisionSummaryPictures>();
@@ -1523,10 +1543,18 @@ namespace SuperTransp.Controllers
 			return RedirectToAction("Login", "Security");
 		}
 
-		[HttpGet]
-		public async Task<IActionResult> DeleteSummary(int supervisionSummaryId)
+		// Private on purpose: it has no address of its own, it is only reached from the EditSummary form
+		private async Task<IActionResult> DeleteSummary(int supervisionSummaryId)
 		{
+			// Module 29: delete summaries
+			if (CheckSessionAndPermission(29) != null) return RedirectToAction("SummaryList");
+
 			var summaryData = _supervision.GetSupervisionSummaryById(supervisionSummaryId);
+
+			// The id comes from the browser: the summary must exist and be one that this user can manage
+			if (summaryData == null || summaryData.SupervisionSummaryId == 0 || !CanManageSummary(summaryData))
+				return RedirectToAction("SummaryList");
+
 			var summaryFolderName = string.Empty;
 			string filesFolderPath = string.Empty;
 
@@ -1572,6 +1600,21 @@ namespace SuperTransp.Controllers
 			}
 
 			return RedirectToAction("SummaryList");
+		}
+
+		// Same rules as the summary list (state) and as opening the summary (supervisor)
+		private bool CanManageSummary(SupervisionSummaryViewModel summary)
+		{
+			int securityGroupId = HttpContext.Session.GetInt32("SecurityGroupId") ?? 0;
+			int securityUserId = HttpContext.Session.GetInt32("SecurityUserId") ?? 0;
+
+			if (securityGroupId == 1) return true;
+
+			// Module 6: access to every state
+			if (!_security.GroupHasAccessToModule(securityGroupId, 6) && summary.StateId != HttpContext.Session.GetInt32("StateId"))
+				return false;
+
+			return securityGroupId <= 2 || _supervision.IsUserSupervisingPublicTransportGroup(securityUserId, summary.PublicTransportGroupId);
 		}
 
 		public IActionResult SummaryList()
