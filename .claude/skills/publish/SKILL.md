@@ -21,12 +21,15 @@ Report to the user in Spanish.
    The scripts take no arguments: the output is always the `SuperTransp` folder on the Desktop. The
    script itself deletes an existing one with that name, only after the build succeeds. Do not delete
    anything by hand.
+   It also raises `<Version>` in `SuperTransp/SuperTransp.csproj` by one (1.0.9 is followed by 1.1.0), only if
+   the publish succeeds. That change stays uncommitted. Do not edit the version by hand.
 
 3. If the script fails, show the compiler errors it printed and stop. Do not change code, retry with
    other options or publish by hand.
 
 4. If it succeeds, check the folder it printed (`ls` it: `SuperTransp.dll` and `web.config` must be
    there, `appsettings.json` must not) and report briefly:
+   - the published version (the script prints it), shown to the users in Home/Index
    - the full path of the folder, its size (`du -sh`), and the branch and commit published
    - uncommitted changes that went into the build, if any
    - that it has no `appsettings.json`, so the server keeps its own; if a configuration key was added

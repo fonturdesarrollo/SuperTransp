@@ -1,5 +1,6 @@
 ﻿# Publishes a Release build to a "SuperTransp" folder on the Desktop, ready to copy to IIS.
 # An existing folder with that name is replaced, but only once the build has succeeded.
+# Raises <Version> in SuperTransp.csproj by one on every successful publish: 1.0.1 ... 1.0.9, 1.1.0.
 # Usage: scripts\publish.ps1   (macOS equivalent: scripts/publish.sh)
 # Keep this file saved as UTF-8 with BOM: Windows PowerShell 5.1 needs it to read the accents.
 
@@ -21,10 +22,20 @@ if (Test-Path -LiteralPath (Join-Path $out '.git')) {
     exit 1
 }
 
-Write-Host 'Publicando SuperTransp (Release)...'
+# Each part goes from 0 to 9: after 1.0.9 comes 1.1.0, and after 1.9.9, 2.0.0
+$projectText = [IO.File]::ReadAllText($project)
+$match = [regex]::Match($projectText, '<Version>(\d+)\.(\d)\.(\d)</Version>')
+if (-not $match.Success) {
+    Write-Host "ERROR: no se encontró una versión válida (por ejemplo 1.0.1) en <Version> de $project." -ForegroundColor Red
+    exit 1
+}
+$number = [int]($match.Groups[1].Value + $match.Groups[2].Value + $match.Groups[3].Value) + 1
+$version = '{0}.{1}.{2}' -f [Math]::Floor($number / 100), ([Math]::Floor($number / 10) % 10), ($number % 10)
+
+Write-Host "Publicando SuperTransp v $version (Release)..."
 if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop }
 # UseAppHost=false: no OS-specific executable; IIS starts the app with "dotnet SuperTransp.dll"
-dotnet publish $project -c Release -o $tmp '-p:UseAppHost=false' '-p:GenerateFullPaths=true' '-clp:ErrorsOnly'
+dotnet publish $project -c Release -o $tmp "-p:Version=$version" '-p:UseAppHost=false' '-p:GenerateFullPaths=true' '-clp:ErrorsOnly'
 if ($LASTEXITCODE -ne 0) {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     Write-Host 'ERROR: la publicación falló. Si había una carpeta anterior, no se modificó.' -ForegroundColor Red
@@ -38,6 +49,10 @@ if (Test-Path -LiteralPath $settings) { Remove-Item -LiteralPath $settings -Forc
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force -ErrorAction Stop }
 Move-Item -LiteralPath $tmp -Destination $out -ErrorAction Stop
 
+# Saved only now, so a failed publish doesn't use up a number
+$newText = $projectText.Replace($match.Value, "<Version>$version</Version>")
+[IO.File]::WriteAllText($project, $newText, (New-Object Text.UTF8Encoding $false))
+
 Write-Host ''
-Write-Host "Publicación lista: $out"
+Write-Host "Publicación lista: $out (v $version)"
 Write-Host 'No incluye appsettings.json: conserva el que ya está en el servidor.'

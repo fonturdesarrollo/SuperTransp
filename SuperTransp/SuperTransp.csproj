@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Last published version, shown in Home/Index. The publish scripts raise it: don't edit it by hand -->
+    <Version>1.0.1</Version>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,5 +1,7 @@
 ﻿@{
 	Layout = "";
+	// Comes from <Version> in SuperTransp.csproj, raised by the publish scripts
+	var appVersion = typeof(SuperTransp.Controllers.HomeController).Assembly.GetName().Version?.ToString(3);
 }
 <!DOCTYPE HTML>
 <html>
@@ -186,6 +188,7 @@
 			<label style="text-align:center">
 				Sistema para la Supervisión de Organizaciones de Transporte
 				<br />Diseñado y Desarrollado por la División de Desarrollo de Software - Gerencia de Tecnología de la Información &copy; @DateTime.Now.Year
+				<br />v @appVersion
 			</label>
 			<hr />
 		</div>
